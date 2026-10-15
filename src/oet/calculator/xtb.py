@@ -24,6 +24,9 @@ from oet.core.misc import (
     run_command,
 )
 
+# Chemical hardness that ORCA's XTB/QM2 ONIOM scheme appends to the point charges
+POINTCHARGE_HARDNESS = 1000
+
 
 class XtbCalc(BaseCalc):
     # For xtb, in addition to the default properties, also Hessians are available.
@@ -181,11 +184,17 @@ class XtbCalc(BaseCalc):
             )
         return pcgrad
 
-    def write_embedding_input(self, calc_data: CalculationData) -> Path:
+    def prepare_pointcharge_file(self, calc_data: CalculationData) -> Path:
         """
-        Write xtb's detailed input file that tells it to read the point charges.
-        The CLI has no option for this. interface=orca makes xtb read the point charge
-        file in ORCA's format (coordinates in Angstrom).
+        Prepare the point charge file for xtb.
+        ORCA's file has 4 columns (charge, x, y, z), but for the ORCA XTB/QM2 ONIOM scheme
+        it adds a 5th column with 1000, i.e., a (practically infinite) chemical hardness
+        that makes xtb treat the charges as true point charges. xtb would otherwise use
+        a damped Coulomb interaction. Follow this by adding the column if it is missing.
+        If any row already has a 5th column (hardness or element symbol), the file is
+        left untouched.
+        The modified file is streamed to a new file, which is only used if the check
+        succeeded, otherwise it is discarded.
 
         Parameters
         ----------
@@ -195,14 +204,62 @@ class XtbCalc(BaseCalc):
         Returns
         -------
         Path
-            The xtb input file
+            The point charge file that xtb should read
+
+        Raises
+        ------
+        ValueError: If a row of the point charge file has fewer than 4 columns
         """
         if not calc_data.pointcharges:
             raise RuntimeError("Point charge file is None.")
+        original = calc_data.pointcharges
+        modified = original.with_name(original.name + ".xtb")
+        has_extra_column = False
+        try:
+            with original.open() as fin, modified.open("w") as fout:
+                # First line: number of point charges
+                fout.write(fin.readline())
+                for line in fin:
+                    fields = line.split()
+                    if not fields:
+                        continue
+                    if len(fields) < 4:
+                        raise ValueError(
+                            f"Point charge file {original.name} has a row with fewer than "
+                            f"4 columns: '{line.strip()}'"
+                        )
+                    if len(fields) > 4:
+                        has_extra_column = True
+                        break
+                    fout.write(f"{line.rstrip()}  {POINTCHARGE_HARDNESS}\n")
+        except BaseException:
+            modified.unlink(missing_ok=True)
+            raise
+        if has_extra_column:
+            modified.unlink(missing_ok=True)
+            return original
+        return modified
+
+    def write_embedding_input(self, calc_data: CalculationData, pcfile: Path) -> Path:
+        """
+        Write xtb's detailed input file that tells it to read the point charges.
+        The CLI has no option for this. interface=orca makes xtb read the point charge
+        file in ORCA's format (coordinates in Angstrom).
+
+        Parameters
+        ----------
+        calc_data: CalculationData
+            Calculation data
+        pcfile: Path
+            The point charge file that xtb should read
+
+        Returns
+        -------
+        Path
+            The xtb input file
+        """
         xtbinp = Path(f"{calc_data.basename}.xtbinp")
-        xtbinp.write_text(
-            f"$embedding\n  input={calc_data.pointcharges.name}\n  interface=orca\n$end\n"
-        )
+        xtbinp.write_text(f"$embedding\n  input={pcfile.name}\n  interface=orca\n$end\n")
         return xtbinp
 
     def run_xtb(
@@ -249,7 +306,8 @@ class XtbCalc(BaseCalc):
                     "Point charges require xtb's input file option (-I/--input), "
                     "so it cannot be passed as an additional argument."
                 )
-            args += ["-I", str(self.write_embedding_input(calc_data))]
+            pcfile = self.prepare_pointcharge_file(calc_data)
+            args += ["-I", str(self.write_embedding_input(calc_data, pcfile))]
         if not calc_data.prog_path:
             raise RuntimeError("Path to program is None.")
         run_command(calc_data.prog_path, calc_data.output_file, args)

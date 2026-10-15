@@ -205,7 +205,11 @@ def write_input_file(
         f.write(f"{do_hessian} # do Hessian: 0 or 1\n")
 
 
-def write_pc_file(filename: str | Path, charges: list[tuple[float, float, float, float]]) -> None:
+def write_pc_file(
+    filename: str | Path,
+    charges: list[tuple[float, float, float, float]],
+    hardness: float | None = None,
+) -> None:
     """
     Write a point charge file in ORCA's format
 
@@ -215,10 +219,15 @@ def write_pc_file(filename: str | Path, charges: list[tuple[float, float, float,
         Output file name
     charges: list[tuple[float, float, float, float]]
         point charges and positions in Angstrom [(q, x, y, z), ...]
+    hardness: float | None, default: None
+        If given, written as an additional 5th column on every row
+        (an extension used by xtb, which ORCA adds in the XTB/QM2 ONIOM scheme)
     """
     with open(filename, "w") as f:
         f.write(f"{len(charges)}\n")
-        f.writelines(f"{q:.4f} {x:.4f} {y:.4f} {z:.4f}\n" for q, x, y, z in charges)
+        for q, x, y, z in charges:
+            extra = f" {hardness}" if hardness is not None else ""
+            f.write(f"{q:.4f} {x:.4f} {y:.4f} {z:.4f}{extra}\n")
 
 
 def write_xyz_file(filename: str | Path, atoms: list[tuple[str, float, float, float]]) -> None:
