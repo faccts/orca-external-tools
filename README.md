@@ -119,6 +119,16 @@ comment line
 ...
 ```
 
+#### Point charge file
+The optional point charge file has the format:
+```
+<NPointCharges>
+<Q> <X> <Y> <Z>
+...
+```
+where `<Q>` is the charge value (float) in atomic units
+and `<X>`, `<Y>`, and `<Z>` are the Cartesian coordinates in Angstrom.
+
 ### Output syntax
 The script must generate a file called `basename_EXT.engrad` using the same `basename` as the XYZ file. 
 This file must have the following format:
@@ -152,6 +162,20 @@ The script may also print relevant output to STDOUT and/or STDERR.
 STDOUT will either be printed in the ORCA standard output, 
 or redirected to a temporary file and removed afterwards,
 depending on the type of job and ORCA output settings.
+
+#### Point charge gradient
+Starting with ORCA 7, if the gradient is requested and a point charge file is given,
+the script must also produce a `basename_EXT.pcgrad` file 
+containing the gradient on the point charges themselves in Eh/bohr.
+The file has the format:
+```
+<NPointCharges>
+<PC1GradX> <PC1GradY> <PC1GradZ>
+...
+```
+
+Note that ORCA currently does not support point charges together with a Hessian,
+so the two are mutually exclusive in practice.
 
 #### Hessian file
 Starting with ORCA 7, the Hessian may be requested in the input file.
@@ -199,7 +223,6 @@ Each line contains 5 matrix columns (and the row index), except in the last bloc
 Comments are only allowed between sections and must start with `#`.
 Additional keywords like `$atoms`, `$vibrational_frequencies`, `$dipole_derivatives`, `$ir_spectrum`, etc.
 are allowed but ignored by ORCA.
-
 
 # License
 ## Open Source License

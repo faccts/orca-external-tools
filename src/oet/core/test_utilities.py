@@ -25,6 +25,13 @@ OH = [
     ("H", 0.2774, 0.8929, 0.2544),
 ]
 
+# Point charges (charge, x, y, z in Angstrom) near the WATER molecule
+WATER_PC = [
+    (-2.0, 3.0000, 0.0000, 0.0000),
+    (1.0, 3.2774, 0.8929, 0.2544),
+    (1.0, 3.6068, -0.2383, -0.7169),
+]
+
 
 def read_result_file(filename: str | Path) -> tuple[int, float, list[float]]:
     """
@@ -107,6 +114,35 @@ def read_hess_file(filename: str | Path) -> list[float]:
     return [value for row in matrix for value in row]
 
 
+def read_pcgrad_file(filename: str | Path) -> tuple[int, list[float]]:
+    """
+    Reads the .pcgrad file written by write_pcgrad_output
+
+    Parameters
+    ----------
+    filename: str | Path
+        Name of the .pcgrad file
+
+    Returns
+    -------
+    int: number of point charges
+    list[float]: flattened gradient on the point charges
+
+    Raises
+    ------
+    OSError: Failing to open file
+    ValueError: Failed to convert the input to int/float, or malformed file
+    """
+    with open(filename) as f:
+        lines = [line.strip() for line in f if line.strip()]
+
+    npc = int(lines[0])
+    pcgrad = [float(val) for line in lines[1:] for val in line.split()]
+    if len(pcgrad) != 3 * npc:
+        raise ValueError(f"Expected {3 * npc} gradient entries in {filename}, got {len(pcgrad)}")
+    return npc, pcgrad
+
+
 def write_input_file(
     filename: str | Path,
     xyz_filename: Path,
@@ -167,6 +203,22 @@ def write_input_file(
         else:
             f.write("\n")  # Write a blank line if no point charges file given
         f.write(f"{do_hessian} # do Hessian: 0 or 1\n")
+
+
+def write_pc_file(filename: str | Path, charges: list[tuple[float, float, float, float]]) -> None:
+    """
+    Write a point charge file in ORCA's format
+
+    Parameters
+    ----------
+    filename: str | Path
+        Output file name
+    charges: list[tuple[float, float, float, float]]
+        point charges and positions in Angstrom [(q, x, y, z), ...]
+    """
+    with open(filename, "w") as f:
+        f.write(f"{len(charges)}\n")
+        f.writelines(f"{q:.4f} {x:.4f} {y:.4f} {z:.4f}\n" for q, x, y, z in charges)
 
 
 def write_xyz_file(filename: str | Path, atoms: list[tuple[str, float, float, float]]) -> None:
