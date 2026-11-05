@@ -22,3 +22,4 @@ class Property(StrEnum):
     ENERGY = "energy"
     GRADIENT = "gradient"
     HESSIAN = "hessian"
+    POINT_CHARGES = "point_charges"

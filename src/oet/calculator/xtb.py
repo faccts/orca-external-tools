@@ -12,8 +12,8 @@ main: function
 """
 
 from argparse import ArgumentParser, Namespace
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
 from oet.core.definitions import Property
@@ -25,14 +25,12 @@ from oet.core.misc import (
 )
 
 # Chemical hardness that ORCA's XTB/QM2 ONIOM scheme appends to the point charges
-POINTCHARGE_HARDNESS = 1000
+_POINTCHARGE_HARDNESS = 1000
 
 
 class XtbCalc(BaseCalc):
     # For xtb, in addition to the default properties, also Hessians are available.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
-    # xtb supports point charges (embedding) via its detailed input file
-    SUPPORTS_POINTCHARGES: bool = True
+    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN} | {Property.POINT_CHARGES}
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:
@@ -231,7 +229,7 @@ class XtbCalc(BaseCalc):
                     if len(fields) > 4:
                         has_extra_column = True
                         break
-                    fout.write(f"{line.rstrip()}  {POINTCHARGE_HARDNESS}\n")
+                    fout.write(f"{line.rstrip()}  {_POINTCHARGE_HARDNESS}\n")
         except BaseException:
             modified.unlink(missing_ok=True)
             raise

@@ -232,15 +232,6 @@ class BaseCalc(ABC):
         Minimal python version required, default: 3.10
     PROGRAM_NAMES:
         Names of executable that is searched for in PATH
-    SUPPORTS_POINTCHARGES:
-        Whether this calculator supports point charges, default: False.
-        If True, the calculator must include the point charges in the energy and gradient
-        and, if a gradient is requested, return the gradient on the point charges as
-        CalcResult.pcgrad, so that both .engrad and .pcgrad files can be written correctly.
-        If a point charge file is given to a calculator that doesn't support it,
-        run() aborts before calc() is ever called.
-        Note: ORCA currently doesn't support point charges together with a Hessian,
-        so the two are mutually exclusive in practice. This is not enforced here.
     extend_parser:
         Here, the parser can be extended with individual arguments
         They are provided to the calc routine unpacked
@@ -270,10 +261,6 @@ class BaseCalc(ABC):
         # Per default, energies and gradients are assumed to be supported.
         # Can be adjusted by adding/removing specific properties of the calculator instance.
         self.available_properties: set[Property] = set(self.DEFAULT_PROPERTIES)
-
-    # Whether this calculator supports point charges (energy, gradient and gradient
-    # on the point charges); Overwrite in wrapper if it does
-    SUPPORTS_POINTCHARGES: bool = False
 
     @property
     def PROGRAM_NAMES(self) -> list[str] | None:
@@ -361,7 +348,7 @@ class BaseCalc(ABC):
                     f"{type(self).__name__} does not support gradient calculations, "
                     "but one was requested in the ORCA input file."
                 )
-            if calc_data.pointcharges and not self.SUPPORTS_POINTCHARGES:
+            if calc_data.pointcharges and not Property.POINT_CHARGES in self.available_properties:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support point charges, "
