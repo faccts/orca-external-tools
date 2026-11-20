@@ -13,7 +13,6 @@ main: function
 
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
-from typing import Any
 
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
 from oet.core.definitions import Property
@@ -24,8 +23,10 @@ from oet.core.misc import (
     run_command,
 )
 
-# Chemical hardness that ORCA's XTB/QM2 ONIOM scheme appends to the point charges
-_POINTCHARGE_HARDNESS = 1000
+# An arbitrarily high chemical hardness is passed to xtb to suppress
+# Coulomb damping of point charges, similar to the approach used in
+# ORCA's XTB/QM2 ONIOM scheme.
+_POINTCHARGE_HARDNESS: int = 1000
 
 
 class XtbCalc(BaseCalc):
@@ -184,15 +185,12 @@ class XtbCalc(BaseCalc):
 
     def prepare_pointcharge_file(self, calc_data: CalculationData) -> Path:
         """
-        Prepare the point charge file for xtb.
-        ORCA's file has 4 columns (charge, x, y, z), but for the ORCA XTB/QM2 ONIOM scheme
-        it adds a 5th column with 1000, i.e., a (practically infinite) chemical hardness
-        that makes xtb treat the charges as true point charges. xtb would otherwise use
-        a damped Coulomb interaction. Follow this by adding the column if it is missing.
-        If any row already has a 5th column (hardness or element symbol), the file is
-        left untouched.
-        The modified file is streamed to a new file, which is only used if the check
-        succeeded, otherwise it is discarded.
+        Prepare and write the point charge file for xtb.
+        The file should have the format:
+        charge, x, y, z, chemical_hardness
+        The 5th chemical_hardness column is specific to xtb.
+        To prevent the damped Coulomb interaction applied by xtb per default, add a 5th column with an arbitrarily high
+        chemical hardness. If a row already has a 5th column (hardness or element symbol), no 5th column is added.
 
         Parameters
         ----------
@@ -210,33 +208,17 @@ class XtbCalc(BaseCalc):
         """
         if not calc_data.pointcharges:
             raise RuntimeError("Point charge file is None.")
-        original = calc_data.pointcharges
-        modified = original.with_name(original.name + ".xtb")
-        has_extra_column = False
-        try:
-            with original.open() as fin, modified.open("w") as fout:
-                # First line: number of point charges
-                fout.write(fin.readline())
-                for line in fin:
-                    fields = line.split()
-                    if not fields:
-                        continue
-                    if len(fields) < 4:
-                        raise ValueError(
-                            f"Point charge file {original.name} has a row with fewer than "
-                            f"4 columns: '{line.strip()}'"
-                        )
-                    if len(fields) > 4:
-                        has_extra_column = True
-                        break
-                    fout.write(f"{line.rstrip()}  {_POINTCHARGE_HARDNESS}\n")
-        except BaseException:
-            modified.unlink(missing_ok=True)
-            raise
-        if has_extra_column:
-            modified.unlink(missing_ok=True)
-            return original
-        return modified
+        point_charges = calc_data.pointcharges
+        output_file = calc_data.basename + ".xtb.pcgrad"
+        with open(output_file, "w", encoding="utf-8") as file:
+            # Write the number of point charges
+            file.write(f"{len(point_charges)}\n")
+
+            # Write each charge and its coordinates
+            for q, (x, y, z), hardness in point_charges:
+                hardness_to_write = hardness if hardness is not None else _POINTCHARGE_HARDNESS
+                file.write(f"{q:.10f} {x:.10f} {y:.10f} {z:.10f} {hardness_to_write}\n")
+        return Path(output_file).resolve()
 
     def write_embedding_input(self, calc_data: CalculationData, pcfile: Path) -> Path:
         """

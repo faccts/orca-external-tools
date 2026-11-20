@@ -128,6 +128,9 @@ The optional point charge file has the format:
 ```
 where `<Q>` is the charge value (float) in atomic units
 and `<X>`, `<Y>`, and `<Z>` are the Cartesian coordinates in Angstrom.
+If applicable, point charges must be included in the energy and gradient calculations performed by the interfaced method.
+For gradient calculations, the interface must also provide the point charge gradients.
+See below for details.
 
 ### Output syntax
 The script must generate a file called `basename_EXT.engrad` using the same `basename` as the XYZ file. 

@@ -727,3 +727,58 @@ def get_nns(
             )
         nns[a] = matches[0]
     return nns
+
+
+def read_point_charges_from_file(
+    filename: str | Path,
+) -> list[tuple[float, tuple[float, float, float], float | None]]:
+    """
+    Read a point charge file with the format:
+
+        N
+        Q X Y Z
+        Q X Y Z
+        ...
+
+    where N is the number of point charges, Q the point charge, and X, Y, and Z the coordinates.
+    An optional, 5th column is containing floats is also read.
+
+    Parameters
+    ----------
+    filename: str | Path
+        Path to the input file.
+
+    Returns
+    -------
+    list[tuple[float, tuple[float, float, float], float | None]]
+        A list of tuples: Q, (X, Y, Z), optional additional value from ORCA, e.g., chemical hardness.
+
+    Raises:
+        ValueError: If the file format is invalid.
+    """
+
+    point_charges: list[tuple[float, tuple[float, float, float], float | None]] = []
+
+    with open(filename, "r", encoding="utf-8") as file:
+        # Read the number of entries
+        n = int(file.readline().strip())
+
+        for i in range(n):
+            # Read and convert the floating-point values
+            values = list(map(float, file.readline().split()))
+
+            if len(values) not in (4, 5):
+                raise ValueError(
+                    f"Invalid number of values on line {i + 2}: expected 4 or 5, got {len(values)}"
+                )
+
+            # Extract the charge and coordinates
+            q, x, y, z = values[:4]
+
+            # Read the optional fifth value
+            v = values[4] if len(values) == 5 else None
+
+            # Store the point charge, coordinates, and optional value
+            point_charges.append((q, (x, y, z), v))
+
+    return point_charges

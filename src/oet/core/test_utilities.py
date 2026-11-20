@@ -126,7 +126,7 @@ def read_pcgrad_file(filename: str | Path) -> tuple[int, list[float]]:
     Returns
     -------
     int: number of point charges
-    list[float]: flattened gradient on the point charges
+    list[float]: flattened gradient on the point charges. Should be in Eh/Bohr.
 
     Raises
     ------
