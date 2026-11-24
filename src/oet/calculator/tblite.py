@@ -31,7 +31,7 @@ TAG_HEADER = re.compile(r"^(\S+)\s*:(\w+):(\d+):([\d,]*)\s*$")
 
 class TbliteCalc(BaseCalc):
     # Pass unknown arguments to tblite program.
-    allow_unkown_cli_arguments = True
+    allow_unknown_cli_arguments = True
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:

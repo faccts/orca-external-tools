@@ -31,7 +31,7 @@ from oet.core.misc import (
 
 class GxtbCalc(BaseCalc):
     # Pass unknown arguments to the g-xtb program.
-    allow_unkown_cli_arguments = True
+    allow_unknown_cli_arguments = True
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:

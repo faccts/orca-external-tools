@@ -1,8 +1,7 @@
-"""Optional xTB implicit-solvation correction for ORCA external-tool calculators.
+"""
+Optional xTB implicit-solvation correction for ORCA external-tool calculators.
 
-Adds GFNn-xTB solvent-minus-gas energies and gradients to another model's
-result. This module uses only the standard library and does not import ML
-frameworks or BaseCalc, so it can be imported by both the client and server.
+Computes GFNn-xTB solvent-minus-gas energies, gradients, and Hessians corrections.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ if TYPE_CHECKING:
 
 
 def extend_parser_by_xtb_solvation_arguments(parser: ArgumentParser) -> None:
-    """Register optional flags; `--xtb-solvent` enables the correction."""
+    """xtb solvation specific parameters, `--xtb-solvent` enables the correction."""
     group = parser.add_argument_group("xTB solvation correction")
     group.add_argument(
         "--xtb-solvent",
@@ -49,45 +48,49 @@ def extend_parser_by_xtb_solvation_arguments(parser: ArgumentParser) -> None:
 
 def compute_xtb_solvation_correction(
     calc_data: CalculationData, args_parsed: Namespace
-) -> tuple[float | None, list[float], list[float]]:
-    """Return solvent-minus-gas energy (Eh) and gradient (Eh/Bohr).
+) -> tuple[float, list[float], list[float]]:
+    """
+    Return solvent-minus-gas energy (Eh), gradient (Eh/Bohr), and Hessian (Hartree/Bohr^2) if requested.
 
-    Both xTB calculations use the same molecule and GFN level. Independent
-    scratch directories prevent contamination by restart or gradient files.
+    Both xTB calculations use the same molecule and GFN level.
+
+    Parameters
+    ----------
+    calc_data: CalculationData
+        The calculation data.
+    args_parsed: Namespace
+        The parsed arguments with solvation settings.
+
+    Returns
+    -------
+    float
+        The energy correction.
+    list[float]
+        The gradient correction.
+    list[float]
+        The Hessian correction.
     """
 
-    # If no solvation contribution can/should be calculated, return.
-    if (
-        not hasattr(args_parsed, "xtb_solvent")
-        or not args_parsed.xtb_solvent
-        or args_parsed.xtb_solvent == "gas"
-    ):
-        return None, [], []
-
-    # xtb solvation is not available for point charges.
-    if calc_data.pointcharges is not None:
-        raise NotImplementedError(
-            "xTB solvation correction with ORCA point-charge embedding is not "
-            "implemented. Refusing to mix embedded and unembedded energies."
-        )
-    # Set the xtb executable
+    # Calculation data will be modified, so do a deepcopy.
     calc_data = deepcopy(calc_data)
-    # Initialize xtb calculator
+    # Store some initial values.
+    basename = calc_data.basename
+    output_file = calc_data.output_file
+    # Import and initialize a new xtb calculator.
+    # Do the import lazily to avoid circular dependencies.
     from oet.calculator.xtb import XtbCalc
 
     xtb_calc = XtbCalc()
-    # Try to set the default program names first (is usually done when initializing `CalculationData`
+    # Try to set the default program names first (is usually done when initializing `CalculationData`).
     calc_data.set_program_path(xtb_calc.PROGRAM_NAMES)
 
-    # Use the `args_not_parsed` to provide the different possible options for xtb solvation.
-    # Use strict. This will cause an error if any unknown CLI flags are used.
+    # Add the solvation options to the `args_not_parsed`. They will be passed to the xtb program without further verification.
     solv_specific_args: list[str] = []
+    # Method to use
     if args_parsed.xtb_solvation_method:
         solv_specific_args.append(f"--{args_parsed.xtb_solvation_method}")
 
     # Calculation in gas phase
-    basename = calc_data.basename
-    output_file = calc_data.output_file
     calc_data.basename = basename + "_xtb_gas"
     calc_data.output_file = output_file.with_stem(output_file.stem + "_xtb_gas")
     gas_results = xtb_calc.calc(
