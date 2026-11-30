@@ -21,8 +21,10 @@ from typing import Any, ClassVar
 from requests.exceptions import HTTPError
 
 from oet import ASSETS_DIR
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Correction, Property
 from oet.core.misc import (
     resolve_model_file,
     xyzfile_to_at_coord,
@@ -224,8 +226,12 @@ class Aimnet2Calc(BaseCalc):
     _calc: AIMNet2Calculator | None = None
     _setup_args: Aimnet2Settings | None = None
 
-    # Allow xtb solvation correction
-    supports_xtb_solvation = True
+    # Supported corrections are currently xtb-based solvation correction.
+    SUPPORTED_CORRECTIONS = frozenset(
+        {
+            Correction.XTB_SOLVATION,
+        }
+    )
 
     def get_calculator(self) -> AIMNet2Calculator:
         """

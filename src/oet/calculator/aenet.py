@@ -15,8 +15,10 @@ from argparse import ArgumentParser, Namespace
 from collections.abc import Mapping
 from pathlib import Path
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Correction
 from oet.core.misc import (
     check_path,
     get_nns,
@@ -30,6 +32,13 @@ class AenetCalc(BaseCalc):
     NNPATH: str | Path | None = None  # Path('/path/to/nns')
     # extension for the NN files (<Symbol>.<NNEXT>)
     NNEXT: str | None = None
+
+    # Supported corrections are currently xtb-based solvation correction.
+    SUPPORTED_CORRECTIONS = frozenset(
+        {
+            Correction.XTB_SOLVATION,
+        }
+    )
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:

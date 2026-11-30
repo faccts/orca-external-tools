@@ -13,7 +13,6 @@ function: main
 from __future__ import annotations
 
 import argparse
-import concurrent
 import concurrent.futures
 import contextlib
 import gc
@@ -43,9 +42,9 @@ from flask import Flask, Response, jsonify, request
 from waitress import serve
 
 from oet import __version__ as version
-from oet.core.base_calc import CALCULATOR_CLASSES, BaseCalc, CalculationData
+from oet.core.base_calc import CALCULATOR_CLASSES, BaseCalc
+from oet.core.calculation_data import CalculationData
 from oet.core.misc import get_ncores_from_input
-from oet.core.xtb_solvation import extend_parser_by_xtb_solvation_arguments
 
 if typing.TYPE_CHECKING:
     from argparse import Namespace
@@ -309,8 +308,7 @@ class CalculatorClass:
         if self._cls is None:
             raise RuntimeError("Call set_calculator_type() first.")
         self._cls.extend_parser(parser)
-        if self._cls.supports_xtb_solvation:
-            extend_parser_by_xtb_solvation_arguments(parser)
+        self._cls.extend_parser_by_corrections(parser)
 
 
 class OtoolServer:

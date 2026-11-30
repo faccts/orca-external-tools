@@ -76,7 +76,7 @@ For methods that do not provide an implicit solvation model, an xTB-based solvat
 This performs additional GFN2-xTB single-point calculations in the gas phase and in the specified solvent.
 The differences between these calculations are used as additive solvation corrections to the energy, gradient, and Hessian of the underlying method.
 **Note:** This feature is experimental and has not yet been systematically benchmarked. Results should therefore be interpreted with caution.
-See [`readmes/aimnet2.md`](readmes/xtb-solvation-correction.md) for details.
+See [`readmes/xtb-solvation-correction.md`](readmes/xtb-solvation-correction.md) for details.
 
 ### AIMNet2 options
 

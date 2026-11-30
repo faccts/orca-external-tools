@@ -10,8 +10,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Correction, Property
 from oet.core.misc import xyzfile_to_at_coord
 
 try:
@@ -77,8 +79,12 @@ class MaceCalc(BaseCalc):
     _calc: MACECalculator | None = None
     # For MACE, in addition to the default properties, also Hessians are available.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
-    # Allow xtb solvation correction
-    supports_xtb_solvation = True
+    # Supported corrections are currently xtb-based solvation correction.
+    SUPPORTED_CORRECTIONS = frozenset(
+        {
+            Correction.XTB_SOLVATION,
+        }
+    )
 
     def set_calculator(
         self,

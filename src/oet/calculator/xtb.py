@@ -13,7 +13,9 @@ main: function
 
 from argparse import ArgumentParser, Namespace
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.definitions import Property
 from oet.core.misc import (
     check_path,

@@ -16,7 +16,9 @@ import re
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.misc import (
     check_path,
     mult_to_nue,
