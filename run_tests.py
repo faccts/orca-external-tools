@@ -20,6 +20,9 @@ import subprocess
 import sys
 from pathlib import Path
 import tomllib
+import json
+from tempfile import mkdtemp
+from typing import Sequence
 
 # Set some default paths
 ROOT = Path(__file__).resolve().parent
@@ -176,6 +179,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Keep files produced by the tests even for successful test runs.",
     )
+
+    parser.add_argument(
+        "--no-corrections", action="store_true", help="Do not run additional calculator correction tests.", )
 
     args = parser.parse_args()
 
@@ -563,6 +569,96 @@ def test_files(target: str) -> list[Path]:
 
     return files
 
+def correction_test_files(
+    corrections: Sequence[str],
+) -> list[Path]:
+    """
+    Return the test files for the given corrections.
+
+    It is assumed that every correction has a "test_<correction>.py" file.
+
+    Parameters
+    ----------
+    corrections: Sequence[str]
+        The list of correction names to test.
+
+    Returns
+    -------
+    list[Path]
+        The path to the tests.
+    """
+
+    return [
+        TESTS_DIR / "correction" / f"test_{name}.py"
+        for name in corrections
+    ]
+
+def get_supported_corrections(
+    target: str,
+    *,
+    venv_dir: Path,
+    bin_dir: Path,
+) -> list[str]:
+    """
+    Get the correction tests supported by the selected calculator.
+
+    Query the calculator using the Python interpreter of its virtual environment to avoid importing calculator-specific
+    dependencies into the test runner. Results are transferred via JSON over stdout.
+
+    Parameters
+    ----------
+    target: str
+        The target script that is tested.
+    venv_dir: Path
+        The virtual environment directory.
+    bin_dir: Path
+        The bin directory.
+
+    Returns
+    -------
+    list[str]
+        The names of the supported corrections.
+    """
+
+    # Get the python interpreter and make a new test environment.
+    python = get_python_interpreter(venv_dir)
+    env = make_test_environment(venv_dir, bin_dir)
+
+    # Set the code up to get the supported corrections.
+    code = """
+import importlib
+import json
+import sys
+from contextlib import redirect_stdout
+
+with redirect_stdout(sys.stderr):
+    from oet.core.base_calc import CALCULATOR_CLASSES
+
+    module_name, class_name = CALCULATOR_CLASSES[sys.argv[1]]
+    module = importlib.import_module(module_name)
+    calculator_cls = getattr(module, class_name)
+
+corrections = sorted(
+    correction.value
+    for correction in calculator_cls.SUPPORTED_CORRECTIONS
+)
+
+print(json.dumps(corrections))
+"""
+
+    # Enquire which corrections are supported.
+    result = subprocess.run(
+        [str(python), "-c", code, target],
+        env=env,
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+
+    corrections = json.loads(result.stdout)
+
+    return corrections
+
 
 def make_test_environment(
     venv_dir: Path,
@@ -625,20 +721,26 @@ def clean_test_artifacts(test_file: Path) -> None:
 def run_test_file(
     test_file: Path,
     *,
+    target: str,
     venv_dir: Path,
     bin_dir: Path,
+    working_dir: Path,
 ) -> None:
     """
     Run one test script with the respective OET installation.
 
     Parameters
     ----------
+    target: str
+        The calculator target to test.
     test_file: Path
         The test file that should be run.
     venv_dir: Path
         The directory of the virtual environment used for running the test.
     bin_dir: Path
         The directory with the scripts used for running the test.
+    working_dir: Path
+        A working directory to run the tests in.
     """
 
     # Get the python interpreter from the virtual environment
@@ -651,10 +753,13 @@ def run_test_file(
 
     # Set the environment up for testing
     env = make_test_environment(venv_dir, bin_dir)
+    # Specify which calculator is tested.
+    env["OET_TEST_TARGET"] = target
 
     # Printout of what is tested.
     print()
     print("=" * 78)
+    print(f"[test] Calculator: {target}")
     print(f"[test] {test_file.relative_to(ROOT)}")
     print(f"[test] Python: {python}")
     print(f"[test] Bin:    {bin_dir}")
@@ -663,7 +768,7 @@ def run_test_file(
     # Run the test
     subprocess.run(
         [str(python), "-m", "pytest", str(test_file)],
-        cwd=test_file.parent,
+        cwd=working_dir,
         env=env,
         check=True,
     )
@@ -680,6 +785,7 @@ def run_target(
     external_installations: dict[str, Path] | None = None,
     external_bin_dir: Path | None = None,
     clean_files: bool = True,
+    test_corrections: bool = True,
 ) -> list[tuple[Path, subprocess.CalledProcessError]]:
     """
     Set up the required installation and execute one test set.
@@ -704,6 +810,8 @@ def run_target(
         External bin dirs. Must be provided if `external_installations` was given.
     clean_files: bool, default: True
         Whether to clean all files produced by the test or not.
+    test_corrections: bool, default: True
+        Whether to also test applicable corrections.
     
     Returns
     -------
@@ -743,18 +851,66 @@ def run_target(
 
     # Run the test
     failures: list[tuple[Path, subprocess.CalledProcessError]] = []
+    passed: list[Path] = []
+
+    # Run the calculator-specific tests first.
     for test_file in test_files(target):
         try:
             run_test_file(
-                test_file,
-                venv_dir=venv_dir,
-                bin_dir=bin_dir,
-            )
+                test_file, target=target, venv_dir=venv_dir, bin_dir=bin_dir, working_dir=test_file.parent, )
         except subprocess.CalledProcessError as exc:
             failures.append((test_file, exc))
         else:
-            if clean_files:
+            passed.append(test_file)
+
+            if clean_files and not failures:
                 clean_test_artifacts(test_file=test_file)
+
+    # Determine the applicable correction tests.
+    correction_tests = []
+    if test_corrections:
+        try:
+            correction_tests = get_supported_corrections(
+                target, venv_dir=venv_dir, bin_dir=bin_dir, )
+        except subprocess.CalledProcessError as exc:
+            print(
+                f"[test] Failed to determine corrections for {target}."
+            )
+            failures.append((TESTS_DIR / target, exc))
+
+    # Run the correction-specific tests.
+    for test_file in correction_test_files(correction_tests):
+
+        # Create an independent working directory for each correction.
+        working_dir = Path(
+            mkdtemp(
+                prefix=f"{test_file.stem}_", dir=TESTS_DIR / target, )
+        )
+
+        try:
+            run_test_file(
+                test_file, target=target, venv_dir=venv_dir, bin_dir=bin_dir, working_dir=working_dir, )
+        except subprocess.CalledProcessError as exc:
+            failures.append((test_file, exc))
+            print(f"[test] Test artifacts retained in {working_dir}")
+        else:
+            passed.append(test_file)
+
+            if clean_files:
+                shutil.rmtree(working_dir)
+
+    # Print the individual results for this calculator.
+    print()
+    print(f"[test] Summary for {target}:")
+
+    for test_file in passed:
+        print(f"[test]   PASSED: {test_file.relative_to(ROOT)}")
+
+    for test_file, exc in failures:
+        print(
+            f"[test]   FAILED: {test_file.relative_to(ROOT)} "
+            f"(exit code {exc.returncode})"
+        )
 
     return failures
 
@@ -835,7 +991,7 @@ def main() -> int:
             installed=installed,
             external_installations=external_installations,
             external_bin_dir=external_bin_dir,
-            clean_files=not args.no_clean,
+            clean_files=not args.no_clean, test_corrections=not args.no_corrections,
         )
 
         if failures:
