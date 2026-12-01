@@ -3,9 +3,11 @@
 **Note:** This feature is experimental and has not yet been systematically benchmarked. Results should therefore be interpreted with caution.
 
 For methods that do not support implicit solvation, an xTB-based solvation correction can be applied using the `--xtb-solvent <solvent>` flag.
+Here, `<solvent>` must match a solvent name available in the xtb program.
 The correction is computed from additional xTB calculations in the gas phase and in the specified solvent. The resulting differences are used as additive solvation corrections to the energy, gradient, and Hessian of the underlying method.
 
-This feature requires an xTB executable, which can be obtained from the [xTB GitHub repository](https://github.com/grimme-lab/xtb/releases). By default, the `xtb` executable is searched for in the system's `PATH`. Alternatively, a custom executable can be specified using `--xtb-solvation-exe`.
+This feature requires an xtb executable, which can be obtained from the [xTB GitHub repository](https://github.com/grimme-lab/xtb/releases).
+By default, the `xtb` executable is searched for in the system's `PATH`. Alternatively, a custom executable can be specified using `--xtb-solvation-exe`.
 
 ## Arguments
 

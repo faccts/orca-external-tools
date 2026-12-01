@@ -27,7 +27,8 @@ class XtbSolvationCorrection(BaseCorrection):
             "--xtb-solvent",
             default=None,
             dest="xtb_solvent",
-            help="Solvent name (e.g. water, thf). Enables xTB solvation correction.",
+            help="Solvent name (e.g. water, thf). Enables xTB solvation correction. "
+                 "The solvent name must match the solvents accepted by the xtb program.",
         )
         group.add_argument(
             "--xtb-solvation-model",
@@ -128,31 +129,37 @@ class XtbSolvationCorrection(BaseCorrection):
 
         # Calculation in gas phase
         # Create the calculation data with modified path and base names.
-        calc_data_gas = calc_data.create_copy_for_subcalculations(suffix="_xtb_gas")
+        calc_data_gas = calc_data.create_copy_for_subcalculations(suffix="xtb_gas")
         # Try to set the default program names first (is usually done when initializing `CalculationData`).
         calc_data_gas.set_program_path(xtb_calc.PROGRAM_NAMES)
         # Perform the calculation.
         print("Running xtb gas-phase calculation for solvation correction.")
-        gas_results = xtb_calc.calc(
-            calc_data=calc_data_gas,
-            args_parsed=Namespace(prog=args_parsed.xtb_solvation_executable),
-            args_not_parsed=solv_specific_args,
-        )
+        try:
+            gas_results = xtb_calc.calc(
+                calc_data=calc_data_gas,
+                args_parsed=Namespace(prog=args_parsed.xtb_solvation_executable),
+                args_not_parsed=solv_specific_args,
+            )
+        except RuntimeError as e:
+            raise RuntimeError(f"xtb gas calculation for solvation correction failed: {e}")
 
         # Calculation in solvent.
         # Create the calculation data with modified path and base names.
-        calc_data_solv = calc_data.create_copy_for_subcalculations(suffix="_xtb_solvent")
+        calc_data_solv = calc_data.create_copy_for_subcalculations(suffix="xtb_solvent")
         # Try to set the default program names first (is usually done when initializing `CalculationData`).
         calc_data_solv.set_program_path(xtb_calc.PROGRAM_NAMES)
         # Add the solvent model
         solv_specific_args.extend([f"--{args_parsed.xtb_solvation_model}", args_parsed.xtb_solvent])
         # Perform the calculation.
         print("Running xtb solvation calculation for solvation correction.")
-        solvent_results = xtb_calc.calc(
-            calc_data=calc_data_solv,
-            args_parsed=Namespace(prog=args_parsed.xtb_solvation_executable),
-            args_not_parsed=solv_specific_args,
-        )
+        try:
+            solvent_results = xtb_calc.calc(
+                calc_data=calc_data_solv,
+                args_parsed=Namespace(prog=args_parsed.xtb_solvation_executable),
+                args_not_parsed=solv_specific_args,
+            )
+        except RuntimeError as e:
+            raise RuntimeError("xtb gas calculation for solvation correction failed.") from e
         # Compute delta G_solv
         correction_results = combine_results(solvent_results, gas_results, calc_data)
         print(f"xTB solvation energy correction: {correction_results.energy:+.12f} Eh")
