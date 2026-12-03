@@ -67,7 +67,7 @@ DEFAULT_CACHE_DIR = str(os.environ.get("FAIRCHEM_CACHE_DIR", ASSETS_DIR / "fairc
 
 @dataclass(frozen=True, slots=True)
 class UmaSettings:
-    """Value-based, hashable settings used to initialize an UMA model."""
+    """Value-based, hashable settings specific for initializing an UMA calculator."""
 
     # Parameter set used by FairChem.
     param: UMATask
@@ -138,11 +138,11 @@ class UmaCalc(BaseCalc):
         pretrained_mlip.CACHE_DIR = settings.cache_dir
 
         # `inference_settings_default()` builds a fresh object, so modifying it is safe
-        uma_settings = inference_settings_default()
-        uma_settings.compile = settings.compile_model
+        uma_inference_settings = inference_settings_default()
+        uma_inference_settings.compile = settings.compile_model
         if settings.hessian:
             # Adds an inference-only Hessian task for this parameter set
-            uma_settings.predict_untrained_hessian = {settings.param}
+            uma_inference_settings.predict_untrained_hessian = {settings.param}
 
         # Suppress fairchemcore internal warnings
         with warnings.catch_warnings():
@@ -151,7 +151,7 @@ class UmaCalc(BaseCalc):
                 settings.basemodel,
                 device=settings.device,
                 cache_dir=settings.cache_dir,
-                inference_settings=uma_settings,
+                inference_settings=uma_inference_settings,
             )
             self._calc = FAIRChemCalculator(predictor, task_name=settings.param)
 
@@ -371,10 +371,10 @@ class UmaCalc(BaseCalc):
         cache_dir = args_parsed.cache_dir
         offline_mode = args_parsed.offline_mode
         compile_model = args_parsed.compile
-        # > Include the `do_hess` here as it is important when setting up the calculators on the server
-        # >> A calculator that was initialized without the ability to compute the Hessian cannot be used for computing
-        # >> the Hessian.
-        # >> Also, a calculator that was initialized for computing the Hessian will be slower for energy/gradient calculations.
+        # Include the `do_hess` here as it is important when setting up the calculators on the server
+        # A calculator that was initialized without the ability to compute the Hessian cannot be used for computing
+        # the Hessian.
+        # Also, a calculator that was initialized for computing the Hessian will be slower for energy/gradient calculations.
         do_hess = calc_data.dohess
 
         if do_hess and compile_model:

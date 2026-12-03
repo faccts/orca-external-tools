@@ -71,6 +71,7 @@ aimnet2 = [
 
 mace = [
     "mace-torch>=0.3.17",
+    "numpy>=1.26.0",
 ]
 
 mlatom = [
