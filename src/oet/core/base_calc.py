@@ -48,7 +48,6 @@ CALCULATOR_CLASSES = {
     "xtb": ("oet.calculator.xtb", "XtbCalc"),
 }
 
-
 class BaseCalc(ABC):
     """
     Abstract base class with basic functionality.
