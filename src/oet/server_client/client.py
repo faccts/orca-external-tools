@@ -37,7 +37,7 @@ def send_to_server(
         response = requests.post(url, json=payload)
         response.raise_for_status()
         data = response.json()
-        # > Check for correct return type.
+        # Check for correct return type.
         if not isinstance(data, dict):
             raise TypeError("Invalid server response: expected a JSON object")
         # Print the stdout of the calculation, if any
