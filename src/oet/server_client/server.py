@@ -219,8 +219,15 @@ def _run_calc_in_process(
     try:
         with redirect_stdout(buf):
             calc.run(**run_kwargs)
+    except MemoryError as e:
+        raise RuntimeError("Calculator failed: insufficient system memory (RAM).") from e
     except (Exception, SystemExit) as e:
-        # Attach STDOUT to the exception
+        # Matched by name so no need to import torch/CUDA just for this check
+        # Also works for subclasses of `OutOfMemoryError`
+        if any(c.__name__ == "OutOfMemoryError" for c in type(e).__mro__):
+            raise RuntimeError(f"Calculator failed: out of memory. {e}") from e
+
+        # Attach captured STDOUT to the exception
         raise CalculatorRuntimeException(buf.getvalue()) from e
     return buf.getvalue()
 
@@ -389,6 +396,13 @@ class OtoolServer:
                 if not self._executor_broken:
                     self._executor_broken = True
 
+                    # Print info into logger
+                    logger.exception(
+                        "A calculator worker terminated unexpectedly. "
+                        "Possible causes include insufficient memory, "
+                        "a segmentation fault, or external process termination."
+                    )
+
                     # Since new requests are also likely to get killed, just kill the server completely.
                     # No need to do it asynchronously, so as not to leave and client requests hanging.
                     def _shutdown() -> None:
@@ -399,7 +413,11 @@ class OtoolServer:
                     threading.Thread(target=_shutdown, daemon=True).start()
             # Pass the exception up and to the client
             raise RuntimeError(
-                "A worker process was terminated unexpectedly: server shutting down"
+                "A calculator worker terminated unexpectedly. "
+                "This may indicate insufficient RAM or GPU memory, "
+                "possibly caused by too many simultaneous calculations. "
+                "Check the system logs for OOM-killer messages. "
+                "Server shutting down."
             ) from e
         except:
             raise
