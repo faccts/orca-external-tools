@@ -6,23 +6,11 @@ Module for sending input to server.
 
 import json
 import os
-import socket
 import sys
 from argparse import ArgumentParser
+from http.client import HTTPConnection, HTTPException
 
 from oet import __version__ as version
-
-
-def _dechunk(body: bytes) -> bytes:
-    """Decode a body sent with 'Transfer-Encoding: chunked'."""
-    out: list[bytes] = []
-    while True:
-        line, _, rest = body.partition(b"\r\n")
-        size = int(line.split(b";")[0], 16) if line else 0
-        if size == 0:
-            return b"".join(out)
-        out.append(rest[:size])
-        body = rest[size + 2 :]
 
 
 def send_to_server(
@@ -39,35 +27,23 @@ def send_to_server(
     arguments: list[str]
         Arguments to forward to the server's calculator
     """
-    host, _, port = host_port.rpartition(":")
-    payload = json.dumps({"arguments": arguments, "directory": os.getcwd()}).encode()
-    request = (
-        b"POST /calculate HTTP/1.1\r\n"
-        b"Host: " + host_port.encode() + b"\r\n"
-        b"Content-Type: application/json\r\n"
-        b"Content-Length: " + str(len(payload)).encode() + b"\r\n"
-        b"Connection: close\r\n\r\n" + payload
-    )
+    payload = json.dumps({"arguments": arguments, "directory": os.getcwd()})
     try:
-        with socket.create_connection((host, int(port))) as sock:
-            sock.sendall(request)
-            chunks = []
-            while data := sock.recv(65536):
-                chunks.append(data)
-    except (OSError, ValueError) as e:
+        conn = HTTPConnection(host_port)
+        conn.request(
+            "POST", "/calculate", body=payload, headers={"Content-Type": "application/json"}
+        )
+        response = conn.getresponse()
+        body = response.read()
+        conn.close()
+    except (OSError, HTTPException) as e:
         print(f"Connection error: {e}")
         sys.exit(1)
 
-    raw = b"".join(chunks)
-    head, _, body = raw.partition(b"\r\n\r\n")
-    if b"transfer-encoding: chunked" in head.lower():
-        body = _dechunk(body)
-    try:
-        data = json.loads(body)
-    except ValueError:
-        status = head.split(b"\r\n", 1)[0].decode(errors="replace")
-        print(f"HTTP error: {status or 'no response'}. Received: {body!r}")
+    if response.status != 200:
+        print(f"HTTP error: {response.status} {response.reason}. Received: {body!r}")
         sys.exit(1)
+    data = json.loads(body)
 
     # print the stdout of the calculation, if any
     print(data.get("stdout", ""), end="")
