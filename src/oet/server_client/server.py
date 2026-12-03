@@ -189,18 +189,15 @@ def _run_calc_in_process(
     try:
         with redirect_stdout(buf):
             calc.run(**run_kwargs)
+    except MemoryError as e:
+        raise RuntimeError("Calculator failed: insufficient system memory (RAM).") from e
     except (Exception, SystemExit) as e:
-        error_message = None
+        # Matched by name so no need to import torch/CUDA just for this check
+        # Also works for subclasses of `OutOfMemoryError`
+        if any(c.__name__ == "OutOfMemoryError" for c in type(e).__mro__):
+            raise RuntimeError(f"Calculator failed: out of memory. {e}") from e
 
-        if isinstance(e, MemoryError):
-            error_message = "Calculator failed: insufficient system memory (RAM)."
-        elif type(e).__name__ == "OutOfMemoryError":
-            error_message = f"Calculator failed: out of memory. {e}"
-
-        if error_message is not None:
-            raise RuntimeError(error_message) from e
-
-        # Attach STDOUT to the exception
+        # Attach captured STDOUT to the exception
         raise CalculatorRuntimeException(buf.getvalue()) from e
     return buf.getvalue()
 
