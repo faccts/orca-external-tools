@@ -28,7 +28,7 @@ class XtbSolvationCorrection(BaseCorrection):
             default=None,
             dest="xtb_solvent",
             help="Solvent name (e.g. water, thf). Enables xTB solvation correction. "
-                 "The solvent name must match the solvents accepted by the xtb program.",
+            "The solvent name must match the solvents accepted by the xtb program.",
         )
         group.add_argument(
             "--xtb-solvation-model",

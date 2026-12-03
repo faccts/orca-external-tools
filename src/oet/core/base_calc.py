@@ -16,7 +16,7 @@ class: BaseCalc(ABC)
 import os
 import sys
 from abc import ABC, abstractmethod
-from argparse import ArgumentParser, Namespace
+from argparse import ArgumentError, ArgumentParser, Namespace
 from collections.abc import Hashable, Sequence
 from pathlib import Path
 
@@ -47,6 +47,7 @@ CALCULATOR_CLASSES = {
     "uma": ("oet.calculator.uma", "UmaCalc"),
     "xtb": ("oet.calculator.xtb", "XtbCalc"),
 }
+
 
 class BaseCalc(ABC):
     """
@@ -178,6 +179,10 @@ class BaseCalc(ABC):
         """
         # Check if python version matches requirements if redefined by subclass
         self._check_python_version()
+        # Get all corrections that should be performed.
+        # Done before the unknown-argument check, so that requesting an unsupported correction
+        # gives a specific error instead of t                                                                                                                                                                                                                                                                                    he generic unknown-argument error.
+        corrections = self.get_active_corrections(args_parsed, args_not_parsed)
         # Check if unknown CLI options should be rejected.
         if not self.allow_unknown_cli_arguments and args_not_parsed:
             raise ValueError(f"The following CLI arguments are unknown: {args_not_parsed}")
@@ -186,9 +191,6 @@ class BaseCalc(ABC):
         if directory:
             directory = check_path(directory)
             os.chdir(directory)
-
-        # Get all corrections that should be performed
-        corrections = self.get_active_corrections(args_parsed)
 
         try:
             # Set filenames and paths according to inputfile name. Also make tmpdir
@@ -392,15 +394,19 @@ class BaseCalc(ABC):
     def get_active_corrections(
         self,
         args_parsed: Namespace,
+        args_not_parsed: Sequence[str] = (),
     ) -> list[tuple[Correction, BaseCorrection]]:
         """
         Collect all active corrections.
-        Raise a ValueError if the calculator doesn't support the respective calculation.
+        Raise a ValueError if a correction is requested that the calculator doesn't support.
 
         Parameters
         ----------
         args_parsed: Namespace
             The arguments parsed.
+        args_not_parsed: Sequence[str], default: ()
+            The arguments not parsed. Used to detect requests for unsupported corrections,
+            whose arguments are not part of the calculator's parser.
 
         Returns
         -------
@@ -410,23 +416,34 @@ class BaseCalc(ABC):
         Raises
         ------
         ValueError
-            In case the calculator doesn't support the respective calculation.
+            In case a correction is requested that the calculator doesn't support.
         """
 
         corrections: list[tuple[Correction, BaseCorrection]] = []
 
         # Iterate over all corrections that are generally available in OET.
         for name, correction_cls in CORRECTION_CLASSES.items():
-            # Skip is not enabled.
-            if not correction_cls.is_enabled(args_parsed):
+            # If the correction is supported, add it if enabled and continue.
+            if name in self.SUPPORTED_CORRECTIONS:
+                if correction_cls.is_enabled(args_parsed):
+                    corrections.append((name, correction_cls()))
                 continue
 
-            # Safety check.
-            # If a calculator doesn't allow unknown keywords and doesn't allow a certain correction, the respective
-            # keywords will already raise an error.
-            if name not in self.SUPPORTED_CORRECTIONS:
+            # Check for unsupported corrections.
+            # Any argument belonging to a correction that is not allowed by the calculator
+            # should now be in `args_not_parsed`.
+            # Simply check with those arguments via a temporary probe parser if the correction is falsely enabled.
+            probe_parser = ArgumentParser(add_help=False, exit_on_error=False)
+            correction_cls.extend_parser(probe_parser)
+            # Parse the left-over arguments and check if these would activate the correction.
+            try:
+                probe_args, _ = probe_parser.parse_known_args(list(args_not_parsed))
+                enabled = correction_cls.is_enabled(probe_args)
+            # Parsing errors (e.g. invalid choice, missing value) can only stem from
+            # this correction's arguments, so it was requested.
+            except ArgumentError:
+                enabled = True
+            if enabled:
                 raise ValueError(f"{type(self).__name__} does not support the {name} correction.")
-
-            corrections.append((name, correction_cls()))
 
         return corrections
