@@ -16,7 +16,9 @@ import re
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.misc import (
     check_path,
     mult_to_nue,
@@ -30,6 +32,9 @@ TAG_HEADER = re.compile(r"^(\S+)\s*:(\w+):(\d+):([\d,]*)\s*$")
 
 
 class TbliteCalc(BaseCalc):
+    # Pass unknown arguments to tblite program.
+    allow_unknown_cli_arguments = True
+
     @property
     def PROGRAM_NAMES(self) -> list[str]:
         """Program names to search for in PATH"""

@@ -21,7 +21,9 @@ from collections.abc import Sequence
 from math import isfinite, sqrt
 from pathlib import Path
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
 from oet.core.misc import (
     check_path,
@@ -31,6 +33,9 @@ from oet.core.misc import (
 
 
 class MopacCalc(BaseCalc):
+    # Pass unknown arguments to the mopac program.
+    allow_unknown_cli_arguments = True
+
     # MOPAC supports Hessian calculations in addition to the default properties.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
 

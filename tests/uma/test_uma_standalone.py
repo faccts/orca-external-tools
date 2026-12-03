@@ -52,9 +52,20 @@ def cache_model_files(basemodel: str, param: str = "omol") -> None:
     )
 
 
-def run_uma(inputfile: str, output_file: str) -> None:
+def run_uma(
+    inputfile: str,
+    output_file: str,
+    args: list[str] | None = None,
+) -> None:
+    arguments = args if args else []
     # Run the wrapper with an increased timeout as loading the UMA model files might take a while
-    run_wrapper(inputfile=inputfile, script_path=uma_script_path, outfile=output_file, timeout=60)
+    run_wrapper(
+        inputfile=inputfile,
+        script_path=uma_script_path,
+        outfile=output_file,
+        timeout=60,
+        args=arguments,
+    )
 
 
 class UmaTests(unittest.TestCase):

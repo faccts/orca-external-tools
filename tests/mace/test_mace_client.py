@@ -40,7 +40,7 @@ timeout = 600
 ip_port = "127.0.0.1:9000"
 
 
-def run_mace(inputfile: str, output_file: str, args: list[str]) -> None:
+def run_mace(inputfile: str | Path, output_file: str | Path, args: list[str]) -> None:
     # Run the wrapper with an increased timeout as loading the MACE model files might take a while
     args.extend(["--bind", ip_port])
     run_wrapper(

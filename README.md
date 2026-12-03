@@ -71,6 +71,13 @@ If you want to keep multiple servers running for different types of calculations
 you have to specify different ports for the server and clients with the `-b <hostname>:<port>` keyword. 
 Provide the keyword to the client via the ORCA input line `Ext_Params "-b <hostname>:<port>"`.
 
+### xTB solvation correction
+For methods that do not provide an implicit solvation model, an xTB-based solvation correction can be applied using the `--xtb-solvent <solvent>` flag.
+This performs additional GFN2-xTB single-point calculations in the gas phase and in the specified solvent.
+The differences between these calculations are used as additive solvation corrections to the energy, gradient, and Hessian of the underlying method.
+**Note:** This feature is experimental and has not yet been systematically benchmarked. Results should therefore be interpreted with caution.
+See [`readmes/xtb-solvation-correction.md`](readmes/xtb-solvation-correction.md) for details.
+
 ### AIMNet2 options
 
 `oet_aimnet2` and the `oet_server aimnet2` server expose model-selection

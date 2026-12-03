@@ -72,12 +72,17 @@ def cache_model_files(model: str) -> None:
     )
 
 
-def run_aimnet2(inputfile: str, output_file: str) -> None:
+def run_aimnet2(
+    inputfile: str,
+    output_file: str,
+    args: list[str] | None = None,
+) -> None:
+    arguments = args if args else []
     run_wrapper(
         inputfile=inputfile,
         script_path=aimnet2_client_path,
         outfile=output_file,
-        args=["--bind", ip_port],
+        args=arguments + ["--bind", ip_port],
         timeout=30,
     )
 

@@ -18,7 +18,9 @@ import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.misc import (
     check_file,
     check_path,
@@ -30,6 +32,9 @@ from oet.core.misc import (
 
 
 class GxtbCalc(BaseCalc):
+    # Pass unknown arguments to the g-xtb program.
+    allow_unknown_cli_arguments = True
+
     @property
     def PROGRAM_NAMES(self) -> list[str]:
         """Program names to search for in PATH"""

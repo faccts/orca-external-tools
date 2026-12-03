@@ -14,28 +14,24 @@ class: BaseCalc(ABC)
 """
 
 import os
-import shutil
 import sys
 from abc import ABC, abstractmethod
-from argparse import ArgumentParser, Namespace
+from argparse import ArgumentError, ArgumentParser, Namespace
 from collections.abc import Hashable, Sequence
-from dataclasses import dataclass, field
-from math import isfinite
 from pathlib import Path
 
 from oet import __version__ as version
-from oet.core.definitions import Property
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
+from oet.core.definitions import Correction, Property
 from oet.core.misc import (
-    check_multi_progs,
     check_path,
-    copy_files_to_tmpdir,
-    nat_from_xyzfile,
     print_filecontent,
-    read_input,
-    search_path,
     write_hess_output,
     write_output,
 )
+from oet.correction.base_correction import BaseCorrection
+from oet.correction.correction_registry import CORRECTION_CLASSES
 
 # Full list of all available calculator types.
 # Add a new calculator here
@@ -51,155 +47,6 @@ CALCULATOR_CLASSES = {
     "uma": ("oet.calculator.uma", "UmaCalc"),
     "xtb": ("oet.calculator.xtb", "XtbCalc"),
 }
-
-
-@dataclass
-class CalculationResult:
-    """
-    Results of a calculation, returned by BaseCalc.calc.
-
-    Attributes
-    ----------
-    energy: float
-        Electronic energy in Hartree
-    gradient: list[float]
-        Gradient in Hartree/Bohr, leave empty if dograd=False
-    hessian: list[float]
-        Flattened row-major Hessian in Hartree/Bohr^2, leave empty if dohess=False
-    """
-
-    energy: float
-    gradient: list[float] = field(default_factory=list)
-    hessian: list[float] = field(default_factory=list)
-
-
-class CalculationData:
-    """
-    Holds the data for a given calculation. Performs file handling and input reading
-    """
-
-    def __init__(self, inputfile: str | Path, program_names: Sequence[str] | None) -> None:
-        """
-        Initialize the calculation data. Also, create tmp dir
-
-        Parameters
-        ----------
-        inputfile: str | Path
-            Name  or Path of the input file
-        program_names: Sequence[str] | None
-            List of program names that are tried to detect for settings path to program
-        """
-        # Store the original input file location
-        # This should not be needed after reading
-        self._input_file: Path = check_path(Path(inputfile).resolve())
-
-        # Read the input file
-        # ------------------
-        xyzfile, charge, mult, ncores, dograd, pointcharges, dohess = read_input(
-            inputfile=self._input_file
-        )
-        # Original structure file location
-        # It is relative to the input file directory (or already an absolute path).
-        # This should not be touched after copying to tmp dir
-        self._orig_xyzfile: Path = check_path(Path(self._input_file.parent / xyzfile).resolve())
-        # Molecular charge
-        self.charge: int = charge
-        # Multiplicity
-        self.mult: int = mult
-        # Number of cores
-        self.ncores: int = ncores
-        # Do gradient?
-        self.dograd: bool = dograd
-        # Do Hessian?
-        self.dohess: bool = dohess
-        # Original point charge file location (if any)
-        # This should not be touched after copying to tmp dir
-        self._orig_pointcharges: Path | None = (
-            check_path(Path(pointcharges).resolve()) if pointcharges else None
-        )
-        # Number of atoms (needed to write output for ORCA)
-        self.natoms = nat_from_xyzfile(self._orig_xyzfile)
-
-        # Paths and filenames
-        # -------------------
-        # Path to the orca input if it's in a different directory, e.g.,
-        # orca /path/to/input
-        self.orca_input_dir: Path = self._input_file.parent
-        # Basename of the calculation (this is usually the ORCA BaseName + "_EXT")
-        self.basename: str = self._orig_xyzfile.name.removesuffix(".xyz")
-        # Directory the calculation was called from
-        self.start_dir: Path = Path.cwd()
-        # Tmp directory to run the calculation in
-        self.tmp_dir: Path = self.orca_input_dir / self.basename
-        # Output file read by ORCA
-        self.orca_engrad = self.orca_input_dir / (self.basename + ".engrad")
-        # Hessian output file read by ORCA (only written if self.dohess)
-        self.orca_hess = self.orca_input_dir / (self.basename + ".hess")
-        # Temporary output file for the external program
-        # At the end of the run. this will be printed to STDOUT and deleted
-        self.output_file = self.tmp_dir / (self.basename + ".out")
-        # Prog Path that is used to call external binaries (and python)
-        self.prog_path: Path | None = None
-        # If program_names is None or if they are not found, self.prog_path remains None
-        self.set_program_path(program_names)
-
-        # Set up tmp dir and copy files
-        # -----------------------------
-        files_to_copy = [self._orig_xyzfile]
-        if self._orig_pointcharges:
-            files_to_copy.append(self._orig_pointcharges)
-        # Make tmp directory so that every calculation is performed in its own directory
-        copied_files = copy_files_to_tmpdir(
-            files_to_copy=files_to_copy,
-            tmp_dir=self.tmp_dir,
-        )
-        # Structure file in tmp directory (should be used for calculation)
-        self.xyzfile: Path = copied_files[0]
-        # Point charge file in tmp directory (should be used for calculation)
-        self.pointcharges: Path | None = copied_files[1] if self._orig_pointcharges else None
-
-    def remove_tmp(self) -> None:
-        """
-        Removes tmp dir. Goes back to starting dir, if necessary
-        """
-        # Go to starting directory (if not done before)
-        if Path.cwd() == self.tmp_dir:
-            os.chdir(self.start_dir)
-        shutil.rmtree(self.tmp_dir)
-
-    def set_program_path(self, exe_path_or_name: Sequence[str] | str | Path | None) -> bool:
-        """
-        Checks for executable of program and sets self.prog_path to it.
-        If nothing was found, False is returned and self.prog_path is None
-
-        Params
-        ------
-        exe_path_or_name: Sequence[str] | str | Path | None
-            Full path to an executable, just its name or list of names.
-            If a list is provided, the first match will set the program path.
-            If just a name is provided, it is searched for and set it to the path.
-
-        Returns
-        -------
-        bool: True if an executable was found, False otherwise
-        """
-        # If exe_path_or_name is None or empty, return False
-        if not exe_path_or_name:
-            return False
-        # str | Path handling
-        if isinstance(exe_path_or_name, (str, Path)):
-            try:
-                self.prog_path = search_path(exe_path_or_name)
-                return True
-            # The error could also be raised to the caller, but as
-            # it should be standardized, it is printed here.
-            except Exception as e:
-                print(f"Warning: Provided executable not valid: {e}")
-                return False
-        # Sequence handling
-        else:
-            self.prog_path = check_multi_progs(exe_path_or_name)
-            return self.prog_path is not None
 
 
 class BaseCalc(ABC):
@@ -230,6 +77,14 @@ class BaseCalc(ABC):
     # Minimal Python version required;
     # Overwrite in wrapper if you require newer versions
     minimal_python_version: tuple[int, int] = (3, 10)
+
+    # A list of supported corrections.
+    # Should be extended by every correction that is allowed. Corrections can also be combined.
+    SUPPORTED_CORRECTIONS: frozenset[Correction] = frozenset()
+
+    # Whether a calculator allows the usage of unknown CLI arguments.
+    # Some calculators, pass the unknown cli arguments to the external program without verification.
+    allow_unknown_cli_arguments: bool = False
 
     # A set of properties that will per default be assumed to be supported by every calculator.
     # Will be used to initialize `self.available_properties`.
@@ -281,6 +136,21 @@ class BaseCalc(ABC):
             and flattened row-major Hessian in Hartree/Bohr^2
         """
 
+    @classmethod
+    def extend_parser_by_corrections(cls, parser: ArgumentParser) -> None:
+        """
+        Add CLI arguments for all supported corrections.
+
+        Parameters
+        ----------
+        parser: ArgumentParser
+            The parser to extend.
+        """
+
+        for name, correction_cls in CORRECTION_CLASSES.items():
+            if name in cls.SUPPORTED_CORRECTIONS:
+                correction_cls.extend_parser(parser)
+
     def run(
         self,
         inputfile: str,
@@ -309,11 +179,19 @@ class BaseCalc(ABC):
         """
         # Check if python version matches requirements if redefined by subclass
         self._check_python_version()
+        # Get all corrections that should be performed.
+        # Done before the unknown-argument check, so that requesting an unsupported correction
+        # gives a specific error instead of t                                                                                                                                                                                                                                                                                    he generic unknown-argument error.
+        corrections = self.get_active_corrections(args_parsed, args_not_parsed)
+        # Check if unknown CLI options should be rejected.
+        if not self.allow_unknown_cli_arguments and args_not_parsed:
+            raise ValueError(f"The following CLI arguments are unknown: {args_not_parsed}")
         # Check if calculation directory is located somewhere else (important for server)
         start_dir = Path.cwd()
         if directory:
             directory = check_path(directory)
             os.chdir(directory)
+
         try:
             # Set filenames and paths according to inputfile name. Also make tmpdir
             calc_data = CalculationData(inputfile=inputfile, program_names=self.PROGRAM_NAMES)
@@ -344,41 +222,42 @@ class BaseCalc(ABC):
                     args_parsed=args_parsed,
                     args_not_parsed=list(args_not_parsed),
                 )
+                # Validate the results
+                result.validate(calc_data)
                 # Go back to directory where input file was located
                 os.chdir(calc_data.orca_input_dir)
             except Exception as e:
                 raise RuntimeError("Failed to compute energy and/or gradient") from e
 
-            ################################
-            # Sanity checks of the results #
-            ################################
-            # > Dimension
-            ndim = 3 * calc_data.natoms
-            if calc_data.dograd and len(result.gradient) != ndim:
-                raise RuntimeError(
-                    f"The calculated gradient entries {len(result.gradient)} does not match the "
-                    f"expected length {ndim}."
-                )
-            if calc_data.dohess and len(result.hessian) != ndim * ndim:
-                raise RuntimeError(
-                    f"The calculated Hessian entries {len(result.hessian)} does not match the "
-                    f"expected length {ndim * ndim}."
-                )
+            # Add all requested corrections.
+            for name, correction in corrections:
+                try:
+                    # Go to tmp dir where the calculation should be performed
+                    os.chdir(calc_data.tmp_dir)
+                    correction_results = correction.compute_correction(
+                        calc_data=calc_data, args_parsed=args_parsed
+                    )
+                    # Validate the results
+                    correction_results.validate(calc_data)
+                    if correction_results.energy is not None:
+                        result.energy = result.energy + correction_results.energy
+                    if correction_results.gradient and calc_data.dograd:
+                        result.gradient = [
+                            gas + solv
+                            for gas, solv in zip(result.gradient, correction_results.gradient)
+                        ]
+                    if correction_results.hessian and calc_data.dohess:
+                        result.hessian = [
+                            gas + solv
+                            for gas, solv in zip(result.hessian, correction_results.hessian)
+                        ]
+                    # Go back to directory where input file was located
+                    os.chdir(calc_data.orca_input_dir)
+                except Exception as e:
+                    raise RuntimeError("Failed to compute xtb solvation contribution") from e
 
-            # Check that all calculated values are finite.
-            if not isfinite(result.energy):
-                raise RuntimeError(f"The calculated energy is not finite: {result.energy!r}.")
-
-            for name, values in (
-                ("Gradient", result.gradient),
-                ("Hessian", result.hessian),
-            ):
-                for i, value in enumerate(values):
-                    if not isfinite(value):
-                        raise RuntimeError(
-                            f"The calculated {name.lower()} contains a non-finite "
-                            f"value at index {i}: {value!r}."
-                        )
+            # Sanity checks of the results
+            result.validate(calc_data)
 
             # Write output for ORCA. A failure here (e.g. an unexpectedly-sized Hessian) is
             # left uncaught, so it surfaces as-is; the starting directory is still restored
@@ -431,6 +310,9 @@ class BaseCalc(ABC):
         parser.add_argument("--version", action="version", version=version)
         # Extend parser with in subclass defined arguments
         self.extend_parser(parser)
+
+        # Append the CLI arguments by all corrections applicable.
+        self.extend_parser_by_corrections(parser)
 
         # Argument parsing
         try:
@@ -508,3 +390,60 @@ class BaseCalc(ABC):
             raise RuntimeError(
                 f"Python version must be higher than {self.minimal_python_version[0]}.{self.minimal_python_version[1]}"
             )
+
+    def get_active_corrections(
+        self,
+        args_parsed: Namespace,
+        args_not_parsed: Sequence[str] = (),
+    ) -> list[tuple[Correction, BaseCorrection]]:
+        """
+        Collect all active corrections.
+        Raise a ValueError if a correction is requested that the calculator doesn't support.
+
+        Parameters
+        ----------
+        args_parsed: Namespace
+            The arguments parsed.
+        args_not_parsed: Sequence[str], default: ()
+            The arguments not parsed. Used to detect requests for unsupported corrections,
+            whose arguments are not part of the calculator's parser.
+
+        Returns
+        -------
+        list[tuple[Correction, BaseCorrection]]
+            A list with the name & correction class that should be applied in the current calculation.
+
+        Raises
+        ------
+        ValueError
+            In case a correction is requested that the calculator doesn't support.
+        """
+
+        corrections: list[tuple[Correction, BaseCorrection]] = []
+
+        # Iterate over all corrections that are generally available in OET.
+        for name, correction_cls in CORRECTION_CLASSES.items():
+            # If the correction is supported, add it if enabled and continue.
+            if name in self.SUPPORTED_CORRECTIONS:
+                if correction_cls.is_enabled(args_parsed):
+                    corrections.append((name, correction_cls()))
+                continue
+
+            # Check for unsupported corrections.
+            # Any argument belonging to a correction that is not allowed by the calculator
+            # should now be in `args_not_parsed`.
+            # Simply check with those arguments via a temporary probe parser if the correction is falsely enabled.
+            probe_parser = ArgumentParser(add_help=False, exit_on_error=False)
+            correction_cls.extend_parser(probe_parser)
+            # Parse the left-over arguments and check if these would activate the correction.
+            try:
+                probe_args, _ = probe_parser.parse_known_args(list(args_not_parsed))
+                enabled = correction_cls.is_enabled(probe_args)
+            # Parsing errors (e.g. invalid choice, missing value) can only stem from
+            # this correction's arguments, so it was requested.
+            except ArgumentError:
+                enabled = True
+            if enabled:
+                raise ValueError(f"{type(self).__name__} does not support the {name} correction.")
+
+        return corrections

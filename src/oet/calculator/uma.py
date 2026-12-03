@@ -21,8 +21,10 @@ from functools import partial
 from pathlib import Path
 
 from oet import ASSETS_DIR
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Correction, Property
 from oet.core.misc import xyzfile_to_at_coord
 
 try:
@@ -93,6 +95,13 @@ class UmaCalc(BaseCalc):
 
     # For UMA, in addition to the default properties, also Hessians are available.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
+
+    # Supported corrections are currently xtb-based solvation correction.
+    SUPPORTED_CORRECTIONS = frozenset(
+        {
+            Correction.XTB_SOLVATION,
+        }
+    )
 
     def set_calculator(
         self,

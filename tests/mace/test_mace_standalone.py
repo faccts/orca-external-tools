@@ -24,13 +24,14 @@ mace_script_path = Path(resolved_mace_script)
 
 
 def run_mace(inputfile: str, output_file: str, args: list[str] | None = None) -> None:
+    arguments = args if args else []
     # Run the wrapper with an increased timeout as loading the MACE model files might take a while
     run_wrapper(
         inputfile=inputfile,
         script_path=mace_script_path,
         outfile=output_file,
         timeout=30,
-        args=args,
+        args=arguments,
     )
 
 

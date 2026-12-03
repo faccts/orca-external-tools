@@ -22,3 +22,11 @@ class Property(StrEnum):
     ENERGY = "energy"
     GRADIENT = "gradient"
     HESSIAN = "hessian"
+
+
+class Correction(StrEnum):
+    """
+    Available additive corrections.
+    """
+
+    XTB_SOLVATION = "xtb_solvation"

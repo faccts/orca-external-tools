@@ -13,7 +13,9 @@ main: function
 
 from argparse import ArgumentParser, Namespace
 
-from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
+from oet.core.base_calc import BaseCalc
+from oet.core.calculation_data import CalculationData
+from oet.core.calculation_result import CalculationResult
 from oet.core.definitions import Property
 from oet.core.misc import (
     check_path,
@@ -24,6 +26,9 @@ from oet.core.misc import (
 
 
 class XtbCalc(BaseCalc):
+    # Pass unknown arguments to the xtb program.
+    allow_unknown_cli_arguments = True
+
     # For xtb, in addition to the default properties, also Hessians are available.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
 
