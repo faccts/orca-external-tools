@@ -449,6 +449,43 @@ def write_hess_output(
         raise RuntimeError(f"Failed to write ORCA Hessian file {filename}: {e}")
 
 
+def write_pcgrad_output(
+    filename: Path,
+    npc: int,
+    pcgrad: list[float],
+) -> None:
+    """
+    Writes the ORCA .pcgrad file with the gradient on the point charges.
+
+    Parameters
+    ----------
+    filename: Path
+        Path to file to write to.
+    npc: int
+        number of point charges
+    pcgrad: list[float]
+        Flattened gradient on the point charges in Eh/Bohr, of length 3*npc,
+        ordered as Q1X, Q1Y, Q1Z, Q2X, ...
+
+    Raises
+    ------
+    ValueError: If pcgrad does not have length 3*npc
+    RuntimeError: If writing to file didn't work
+    """
+    if len(pcgrad) != 3 * npc:
+        raise ValueError(
+            f"Point charge gradient has {len(pcgrad)} entries, expected 3*npc = {3 * npc}"
+        )
+    try:
+        with open(filename, "w") as f:
+            f.write(f"{npc}\n")
+            for i in range(npc):
+                x, y, z = pcgrad[3 * i : 3 * i + 3]
+                f.write(f"{x: .12e} {y: .12e} {z: .12e}\n")
+    except OSError as e:
+        raise RuntimeError(f"Failed to write ORCA point charge gradient file {filename}: {e}")
+
+
 def nat_from_xyzfile(xyz_file: str | Path) -> int:
     """
     Read number of atoms from xyz file
@@ -690,3 +727,58 @@ def get_nns(
             )
         nns[a] = matches[0]
     return nns
+
+
+def read_point_charges_from_file(
+    filename: str | Path,
+) -> list[tuple[float, tuple[float, float, float], float | None]]:
+    """
+    Read a point charge file with the format:
+
+        N
+        Q X Y Z
+        Q X Y Z
+        ...
+
+    where N is the number of point charges, Q the point charge, and X, Y, and Z the coordinates.
+    An optional, 5th column is containing floats is also read.
+
+    Parameters
+    ----------
+    filename: str | Path
+        Path to the input file.
+
+    Returns
+    -------
+    list[tuple[float, tuple[float, float, float], float | None]]
+        A list of tuples: Q, (X, Y, Z), optional additional value from ORCA, e.g., chemical hardness.
+
+    Raises:
+        ValueError: If the file format is invalid.
+    """
+
+    point_charges: list[tuple[float, tuple[float, float, float], float | None]] = []
+
+    with open(filename, "r", encoding="utf-8") as file:
+        # Read the number of entries
+        n = int(file.readline().strip())
+
+        for i in range(n):
+            # Read and convert the floating-point values
+            values = list(map(float, file.readline().split()))
+
+            if len(values) not in (4, 5):
+                raise ValueError(
+                    f"Invalid number of values on line {i + 2}: expected 4 or 5, got {len(values)}"
+                )
+
+            # Extract the charge and coordinates
+            q, x, y, z = values[:4]
+
+            # Read the optional fifth value
+            v = values[4] if len(values) == 5 else None
+
+            # Store the point charge, coordinates, and optional value
+            point_charges.append((q, (x, y, z), v))
+
+    return point_charges

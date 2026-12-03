@@ -5,11 +5,14 @@ from pathlib import Path
 from oet.core.test_utilities import (
     OH,
     WATER,
+    WATER_PC,
     get_filenames,
     read_hess_file,
+    read_pcgrad_file,
     read_result_file,
     run_wrapper,
     write_input_file,
+    write_pc_file,
     write_xyz_file,
 )
 
@@ -209,6 +212,161 @@ class XtbTests(unittest.TestCase):
         for i in range(ndim):
             for j in range(ndim):
                 self.assertAlmostEqual(hessian[i * ndim + j], hessian[j * ndim + i], places=8)
+
+    # ORCA's XTB/QM2 ONIOM scheme adds a 5th column with the chemical hardness (1000) to the
+    # point charge file. The wrapper adds it if missing, but leaves an existing one untouched.
+    # Reference values from xtb with the same point charges.
+    def test_H2O_pointcharges_default_hardness_engrad(self):
+        basename = "H2O_pc"
+        xyz_file, input_file, engrad_out, output_file = get_filenames(basename)
+        pc_file = Path(basename + ".pc")
+        pcgrad_out = Path(basename + ".pcgrad")
+        write_xyz_file(xyz_file, WATER)
+        write_pc_file(pc_file, WATER_PC)
+        write_input_file(
+            filename=input_file,
+            xyz_filename=xyz_file,
+            charge=0,
+            multiplicity=1,
+            ncores=2,
+            do_gradient=1,
+            pointcharges_filename=str(pc_file),
+        )
+        run_xtb(input_file, output_file)
+
+        expected_num_atoms = 3
+        expected_energy = -5.073669669615
+        expected_gradients = [
+            -0.000717009620276,
+            -0.01095761009459,
+            0.007571871525306,
+            0.001256784668188,
+            0.01029266498497,
+            -0.0007981584919091,
+            -0.001909426014545,
+            0.002436102051956,
+            -0.01034388966523,
+        ]
+        # xtb writes the point charge gradient with 8 decimals
+        expected_pcgrad = [
+            0.00750045,
+            -0.00292319,
+            0.00631576,
+            -0.00299118,
+            0.00019566,
+            -0.00191865,
+            -0.00313962,
+            0.00095637,
+            -0.00082693,
+        ]
+
+        try:
+            num_atoms, energy, gradients = read_result_file(engrad_out)
+            num_pc, pcgrad = read_pcgrad_file(pcgrad_out)
+        except Exception as e:
+            raise FileNotFoundError(
+                f"Error wrapper outputfile not found. Check {output_file} for details"
+            ) from e
+
+        self.assertEqual(num_atoms, expected_num_atoms)
+        self.assertAlmostEqual(energy, expected_energy, places=9)
+        for g1, g2 in zip(gradients, expected_gradients):
+            self.assertAlmostEqual(g1, g2, places=9)
+        self.assertEqual(num_pc, len(WATER_PC))
+        self.assertEqual(len(pcgrad), 3 * len(WATER_PC))
+        for g1, g2 in zip(pcgrad, expected_pcgrad):
+            self.assertAlmostEqual(g1, g2, places=8)
+
+    def test_H2O_pointcharges_existing_hardness_engrad(self):
+        basename = "H2O_pc_hard"
+        xyz_file, input_file, engrad_out, output_file = get_filenames(basename)
+        pc_file = Path(basename + ".pc")
+        pcgrad_out = Path(basename + ".pcgrad")
+        write_xyz_file(xyz_file, WATER)
+        write_pc_file(pc_file, WATER_PC, hardness=0)
+        write_input_file(
+            filename=input_file,
+            xyz_filename=xyz_file,
+            charge=0,
+            multiplicity=1,
+            ncores=2,
+            do_gradient=1,
+            pointcharges_filename=str(pc_file),
+        )
+        run_xtb(input_file, output_file)
+
+        expected_num_atoms = 3
+        expected_energy = -5.064627637341
+        expected_gradients = [
+            -0.005470389363466,
+            -0.00883958571508,
+            0.006039088670174,
+            0.003647629696644,
+            0.00671054949626,
+            -0.001101964379812,
+            0.004509775820588,
+            0.00225812087413,
+            -0.005399534676192,
+        ]
+        # xtb writes the point charge gradient with 8 decimals
+        expected_pcgrad = [
+            -0.0055898,
+            -0.0014913,
+            0.00170122,
+            0.00165468,
+            0.00093719,
+            -0.00050911,
+            0.00124811,
+            0.00042503,
+            -0.0007297,
+        ]
+
+        try:
+            num_atoms, energy, gradients = read_result_file(engrad_out)
+            num_pc, pcgrad = read_pcgrad_file(pcgrad_out)
+        except Exception as e:
+            raise FileNotFoundError(
+                f"Error wrapper outputfile not found. Check {output_file} for details"
+            ) from e
+
+        self.assertEqual(num_atoms, expected_num_atoms)
+        self.assertAlmostEqual(energy, expected_energy, places=9)
+        for g1, g2 in zip(gradients, expected_gradients):
+            self.assertAlmostEqual(g1, g2, places=9)
+        self.assertEqual(num_pc, len(WATER_PC))
+        self.assertEqual(len(pcgrad), 3 * len(WATER_PC))
+        for g1, g2 in zip(pcgrad, expected_pcgrad):
+            self.assertAlmostEqual(g1, g2, places=8)
+
+    def test_H2O_pointcharges_energy_only(self):
+        basename = "H2O_pc_energy"
+        xyz_file, input_file, engrad_out, output_file = get_filenames(basename)
+        pc_file = Path(basename + ".pc")
+        write_xyz_file(xyz_file, WATER)
+        write_pc_file(pc_file, WATER_PC)
+        write_input_file(
+            filename=input_file,
+            xyz_filename=xyz_file,
+            charge=0,
+            multiplicity=1,
+            ncores=2,
+            do_gradient=0,
+            pointcharges_filename=str(pc_file),
+        )
+        run_xtb(input_file, output_file)
+
+        try:
+            num_atoms, energy, gradients = read_result_file(engrad_out)
+        except Exception as e:
+            raise FileNotFoundError(
+                f"Error wrapper outputfile not found. Check {output_file} for details"
+            ) from e
+
+        self.assertEqual(num_atoms, 3)
+        self.assertAlmostEqual(energy, -5.073669669615, places=9)
+        self.assertEqual(gradients, [])
+        # The point charge gradient is only required if the gradient is requested
+        self.assertFalse(Path(basename + ".pcgrad").exists())
 
     def test_OH_anion_eng_grad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("OH_anion")

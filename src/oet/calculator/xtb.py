@@ -12,6 +12,7 @@ main: function
 """
 
 from argparse import ArgumentParser, Namespace
+from pathlib import Path
 
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
 from oet.core.definitions import Property
@@ -22,10 +23,15 @@ from oet.core.misc import (
     run_command,
 )
 
+# An arbitrarily high chemical hardness is passed to xtb to suppress
+# Coulomb damping of point charges, similar to the approach used in
+# ORCA's XTB/QM2 ONIOM scheme.
+_POINTCHARGE_HARDNESS: int = 1000
+
 
 class XtbCalc(BaseCalc):
     # For xtb, in addition to the default properties, also Hessians are available.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
+    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN} | {Property.POINT_CHARGES}
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:
@@ -153,6 +159,89 @@ class XtbCalc(BaseCalc):
             )
         return hessian
 
+    def read_pcgrad(self, calc_data: CalculationData) -> list[float]:
+        """
+        Read the gradient on the point charges from xtb's .pcgrad output file.
+
+        Parameters
+        ----------
+        calc_data: CalculationData
+            Calculation data
+
+        Returns
+        -------
+        list[float]
+            Flattened gradient on the point charges (Eh/Bohr), of length 3*npointcharges
+        """
+        pcgrad_path = check_path(f"{calc_data.basename}.pcgrad")
+        with pcgrad_path.open() as f:
+            pcgrad = [float(value) for line in f for value in line.split()]
+        if len(pcgrad) != 3 * calc_data.npointcharges:
+            raise ValueError(
+                f"Number of point charge gradient entries: {len(pcgrad)} does not match "
+                f"3x number of point charges: {calc_data.npointcharges}"
+            )
+        return pcgrad
+
+    def prepare_pointcharge_file(self, calc_data: CalculationData) -> Path:
+        """
+        Prepare and write the point charge file for xtb.
+        The file should have the format:
+        charge, x, y, z, chemical_hardness
+        The 5th chemical_hardness column is specific to xtb.
+        To prevent the damped Coulomb interaction applied by xtb per default, add a 5th column with an arbitrarily high
+        chemical hardness. If a row already has a 5th column (hardness or element symbol), no 5th column is added.
+
+        Parameters
+        ----------
+        calc_data: CalculationData
+            Calculation data. Its point charge file must be set
+
+        Returns
+        -------
+        Path
+            The point charge file that xtb should read
+
+        Raises
+        ------
+        ValueError: If a row of the point charge file has fewer than 4 columns
+        """
+        if not calc_data.pointcharges:
+            raise RuntimeError("Point charge file is None.")
+        point_charges = calc_data.pointcharges
+        output_file = calc_data.basename + ".xtb.pcgrad"
+        with open(output_file, "w", encoding="utf-8") as file:
+            # Write the number of point charges
+            file.write(f"{len(point_charges)}\n")
+
+            # Write each charge and its coordinates
+            for q, (x, y, z), hardness in point_charges:
+                hardness_to_write = hardness if hardness is not None else _POINTCHARGE_HARDNESS
+                file.write(f"{q:.10f} {x:.10f} {y:.10f} {z:.10f} {hardness_to_write}\n")
+        return Path(output_file).resolve()
+
+    def write_embedding_input(self, calc_data: CalculationData, pcfile: Path) -> Path:
+        """
+        Write xtb's detailed input file that tells it to read the point charges.
+        The CLI has no option for this. interface=orca makes xtb read the point charge
+        file in ORCA's format (coordinates in Angstrom).
+
+        Parameters
+        ----------
+        calc_data: CalculationData
+            Calculation data
+        pcfile: Path
+            The point charge file that xtb should read
+
+        Returns
+        -------
+        Path
+            The xtb input file
+        """
+        xtbinp = Path(f"{calc_data.basename}.xtbinp")
+        xtbinp.write_text(f"$embedding\n  input={pcfile.name}\n  interface=orca\n$end\n")
+        return xtbinp
+
     def run_xtb(
         self,
         calc_data: CalculationData,
@@ -190,6 +279,15 @@ class XtbCalc(BaseCalc):
             args += ["--grad"]
         if calc_data.dohess:
             args += ["--hess"]
+        if calc_data.pointcharges:
+            # xtb only takes a single detailed input file, so it can't be combined with a user one
+            if any(a in ("-I", "--input") for a in args):
+                raise ValueError(
+                    "Point charges require xtb's input file option (-I/--input), "
+                    "so it cannot be passed as an additional argument."
+                )
+            pcfile = self.prepare_pointcharge_file(calc_data)
+            args += ["-I", str(self.write_embedding_input(calc_data, pcfile))]
         if not calc_data.prog_path:
             raise RuntimeError("Path to program is None.")
         run_command(calc_data.prog_path, calc_data.output_file, args)
@@ -213,7 +311,8 @@ class XtbCalc(BaseCalc):
         Returns
         -------
         CalculationResult
-            Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+            Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2) and,
+            with point charges, the gradient on the point charges (Eh/Bohr)
         """
         # Get parsed options
         prog = self.process_input_keywords(args_parsed, calc_data)[0]
@@ -245,7 +344,14 @@ class XtbCalc(BaseCalc):
                 self.read_hessian(calc_data=calc_data, natoms=natoms) if calc_data.dohess else []
             )
 
-        return CalculationResult(energy=energy, gradient=gradient, hessian=hessian)
+        # parse the gradient on the point charges, if applicable
+        pcgrad = (
+            self.read_pcgrad(calc_data=calc_data)
+            if calc_data.dograd and calc_data.pointcharges
+            else []
+        )
+
+        return CalculationResult(energy=energy, gradient=gradient, hessian=hessian, pcgrad=pcgrad)
 
 
 def main() -> None:
