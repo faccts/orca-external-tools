@@ -30,9 +30,10 @@ import traceback
 import typing
 from argparse import Action, ArgumentParser
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from contextlib import redirect_stdout
+from dataclasses import is_dataclass
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -42,7 +43,7 @@ from flask import Flask, Response, jsonify, request
 from waitress import serve
 
 from oet import __version__ as version
-from oet.core.base_calc import CALCULATOR_CLASSES, BaseCalc
+from oet.core.base_calc import CALCULATOR_CLASSES, BaseCalc, CalculationData
 from oet.core.misc import get_ncores_from_input
 
 if typing.TYPE_CHECKING:
@@ -53,21 +54,27 @@ if typing.TYPE_CHECKING:
 # This guarantees that for calculators which are inadvertently not thread-safe
 # (because they temporarily hold calculation data in member variables)
 # we never use the same instance by multiple processes in parallel.
-# key: (module, class, frozenset(setup_items)) -> calc instance
-# OrderedDict, where the most currently used entry is moved to the end
-_WORKER_CALC_CACHE: OrderedDict[tuple[str, str, frozenset[tuple[str, Any]]], Any] = OrderedDict()
+# key: (module, class, normalized settings, unparsed args, input variant)
+# OrderedDict, where the most recently used entry is moved to the end.
+CacheKey = tuple[
+    str,
+    str,
+    Hashable,
+    tuple[str, ...],
+]
+_WORKER_CALC_CACHE: OrderedDict[CacheKey, BaseCalc] = OrderedDict()
 
 # Logger
 logger = logging.getLogger(__name__)
 
 
-def _pop_one_worker(protected_key: tuple[str, str, frozenset[tuple[str, Any]]] | None) -> bool:
+def _pop_one_worker(protected_key: CacheKey | None) -> bool:
     """
     Removes left most worker that isn't protected
 
     Parameters
     ----------
-    protected_key: tuple[str, str, frozenset[tuple[str, Any]]] | None
+    protected_key: CacheKey | None
         Protected keys that should not be deleted.
 
     Returns
@@ -86,9 +93,7 @@ def _pop_one_worker(protected_key: tuple[str, str, frozenset[tuple[str, Any]]] |
     return False
 
 
-def _evict_until_within_limits(
-    mem_limit_mib: int, protected_key: tuple[str, str, frozenset[tuple[str, Any]]] | None
-) -> None:
+def _evict_until_within_limits(mem_limit_mib: int, protected_key: CacheKey | None) -> None:
     """
     Evict least-recently-used calculators until the memory limit is satisfied.
     `protect_key` (if given) will not be evicted (skip over it).
@@ -97,7 +102,7 @@ def _evict_until_within_limits(
     ----------
     mem_limit_mib: int
         Maximum memory usable by server in MiB
-    protected_key: tuple[str, str, frozenset[tuple[str, Any]]]
+    protected_key: CacheKey | None
         The one that should not be deleted from the _WORKER_CALC_CACHE
     """
     # RSS-based eviction (only if we can read RSS and a limit is set)
@@ -136,7 +141,11 @@ class CalculatorRuntimeException(RuntimeError):
 
 
 def _run_calc_in_process(
-    calc_module: str, calc_class: str, run_kwargs: dict[str, Any], max_memory_per_thread: int
+    calc_module: str,
+    calc_class: str,
+    run_kwargs: dict[str, Any],
+    max_memory_per_thread: int,
+    inputfile_path: Path,
 ) -> str:
     """
     Worker entrypoint. Runs in a separate process.
@@ -152,6 +161,8 @@ def _run_calc_in_process(
         Infos from client about the run
     max_memory_per_thread: int
         Maximum memory in MiB
+    inputfile_path: Path
+        The inputfile path.
 
     Returns
     -------
@@ -161,20 +172,39 @@ def _run_calc_in_process(
 
     # Make run_kwargs with only method-specific settings
     # It is assumed that all not parsed arguments are also method specific
-    args_parsed_frozen = tuple(sorted(vars(run_kwargs["args_parsed"]).items()))
-    args_not_parsed_frozen = tuple(run_kwargs["args_not_parsed"])
-    method_specific_args = {
-        "args_parsed": args_parsed_frozen,
-        "args_not_parsed": args_not_parsed_frozen,
-    }
-    # Use those to check if a calculator with these settings already exists.
-    # If not, make another one and delete old calculators if it would exceed the current memory limit.
-    key = (calc_module, calc_class, frozenset(method_specific_args.items()))
+    # Also add input dependent calculator settings
+    mod = importlib.import_module(calc_module)
+    cls = getattr(mod, calc_class)
+    calc_data = CalculationData(inputfile_path, None)
+    settings = cls.process_input_keywords(
+        args_parsed=run_kwargs["args_parsed"], calc_data=calc_data
+    )
+    # Calculators may return tuples or frozen dataclasses.
+    # Both can be used directly as keys, without converting
+    # the dataclass into a tuple and losing its field names/type.
+    if not isinstance(settings, tuple):
+        params = getattr(type(settings), "__dataclass_params__", None)
+        if not (is_dataclass(settings) and params is not None and params.frozen and params.eq):
+            raise TypeError(
+                f"{calc_class}.process_input_keywords() must return a tuple "
+                "or a frozen dataclass with value-based equality"
+            )
+    try:
+        hash(settings)  # Also catches mutable fields inside a frozen dataclass.
+    except TypeError as exc:
+        raise TypeError(
+            f"{calc_class}.process_input_keywords() returned unhashable settings: {settings!r}"
+        ) from exc
+
+    key: CacheKey = (
+        calc_module,
+        calc_class,
+        settings,
+        tuple(run_kwargs["args_not_parsed"]),
+    )
     calc = _WORKER_CALC_CACHE.get(key)
     if calc is None:
-        mod = importlib.import_module(calc_module)
-        Cls = getattr(mod, calc_class)
-        calc = Cls()
+        calc = cls()
         _WORKER_CALC_CACHE[key] = calc
         logger.debug(f"PID {os.getpid()}: Initialized new calculator with id: {key}")
     else:
@@ -189,9 +219,15 @@ def _run_calc_in_process(
     try:
         with redirect_stdout(buf):
             calc.run(**run_kwargs)
-    # Calculators call sys.exit() on failure. SystemExit must reach the client as an error.
+    except MemoryError as e:
+        raise RuntimeError("Calculator failed: insufficient system memory (RAM).") from e
     except (Exception, SystemExit) as e:
-        # Attach STDOUT to the exception
+        # Matched by name so no need to import torch/CUDA just for this check
+        # Also works for subclasses of `OutOfMemoryError`
+        if any(c.__name__ == "OutOfMemoryError" for c in type(e).__mro__):
+            raise RuntimeError(f"Calculator failed: out of memory. {e}") from e
+
+        # Attach captured STDOUT to the exception
         raise CalculatorRuntimeException(buf.getvalue()) from e
     return buf.getvalue()
 
@@ -348,6 +384,7 @@ class OtoolServer:
                 self.calc_class.calculator_name,
                 run_kwargs,
                 self.max_memory_per_thread,
+                inputfile_path,
             )
             # Will raise if the worker raised
             output = fut.result()
@@ -359,6 +396,13 @@ class OtoolServer:
                 if not self._executor_broken:
                     self._executor_broken = True
 
+                    # Print info into logger
+                    logger.exception(
+                        "A calculator worker terminated unexpectedly. "
+                        "Possible causes include insufficient memory, "
+                        "a segmentation fault, or external process termination."
+                    )
+
                     # Since new requests are also likely to get killed, just kill the server completely.
                     # No need to do it asynchronously, so as not to leave and client requests hanging.
                     def _shutdown() -> None:
@@ -369,7 +413,11 @@ class OtoolServer:
                     threading.Thread(target=_shutdown, daemon=True).start()
             # Pass the exception up and to the client
             raise RuntimeError(
-                "A worker process was terminated unexpectedly: server shutting down"
+                "A calculator worker terminated unexpectedly. "
+                "This may indicate insufficient RAM or GPU memory, "
+                "possibly caused by too many simultaneous calculations. "
+                "Check the system logs for OOM-killer messages. "
+                "Server shutting down."
             ) from e
         except:
             raise

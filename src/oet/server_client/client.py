@@ -44,12 +44,19 @@ def send_to_server(
         print(f"HTTP error: {response.status} {response.reason}. Received: {body!r}")
         sys.exit(1)
     data = json.loads(body)
+    if not isinstance(data, dict):
+        print(f"Invalid server response, expected a JSON object. Received: {data!r}")
+        sys.exit(1)
 
-    # print the stdout of the calculation, if any
+    # Print the stdout of the calculation, if any
     print(data.get("stdout", ""), end="")
     if data.get("status") == "Error":
-        print(f"Server error {data.get('error_type')}: {data.get('error_message')}.")
-        print(f"Exact traceback: {data.get('traceback')}")
+        print(
+            f"Server calculation failed ({data.get('error_type')}): {data.get('error_message')}",
+            file=sys.stderr,
+        )
+        if data.get("traceback"):
+            print(data["traceback"], file=sys.stderr)
         sys.exit(1)
 
 
