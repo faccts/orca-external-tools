@@ -235,7 +235,7 @@ class UmaCalc(BaseCalc):
             "-m",
             "--model",
             type=str,
-            default=(default_model := "uma-s-1p1"),
+            default=(default_model := "uma-s-1p2"),
             metavar="MODEL",
             dest="basemodel",
             choices=available_models,
