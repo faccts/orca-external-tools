@@ -423,10 +423,6 @@ class UmaCalc(BaseCalc):
         if not self._calc:
             raise RuntimeError("Calculator could not be initialized.")
 
-        # Set number of threads per call
-        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
-        torch.set_num_threads(calc_data.ncores)
-
         # make ase atoms object for calculation
         atoms = Atoms(symbols=atom_types, positions=coordinates)
         atoms.info = {"charge": calc_data.charge, "spin": calc_data.mult}
@@ -508,6 +504,11 @@ class UmaCalc(BaseCalc):
                 "WARNING: Offline mode selected, but no model files were detected. "
                 "This will likely cause subsequent errors."
             )
+
+        # Set number of threads per call, before setup, so that model
+        # construction also respects the core limit.
+        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
+        torch.set_num_threads(calc_data.ncores)
 
         # setup calculator if not already set
         # this is important as usage on a server would otherwise cause
