@@ -34,10 +34,39 @@ if resolved_server_script is None:
     )
 mace_server_path = Path(resolved_server_script)
 
+# Get the path to the standalone script for downloading the model files.
+resolved_mace_standalone = shutil.which("oet_mace")
+if resolved_mace_standalone is None:
+    raise RuntimeError(
+        "The 'oet_mace' script was not found in PATH. "
+        "Run the tests with the project's virtual environment activated."
+    )
+mace_standalone_path = Path(resolved_mace_standalone)
+
 # Default maximum time (in sec) to download the model files if not present
 timeout = 600
 # Default ID and port of server. Change if needed
 ip_port = "127.0.0.1:9000"
+
+# Arguments selecting the models used in the tests, for pre-downloading them
+TEST_MODELS = [
+    ["-s", "mace-mp", "-m", "medium", "--head", "mh0"],
+    ["-s", "omol"],
+]
+
+
+def cache_model_files(args: list[str]) -> None:
+    """
+    Download the model files into the same cache directory used for actual oet calculations.
+
+    args: list[str]
+        Arguments selecting the suite and model
+    """
+    subprocess.run(
+        [mace_standalone_path, "--download-only", *args],
+        check=True,
+        timeout=timeout,
+    )
 
 
 def run_mace(inputfile: str, output_file: str, args: list[str]) -> None:
@@ -58,6 +87,19 @@ class MACETests(unittest.TestCase):
         """
         Test starting the server
         """
+        # Pre-download MACE model files
+        print("Checking the model files and downloading them if necessary.")
+        try:
+            for args in TEST_MODELS:
+                cache_model_files(args)
+        except subprocess.TimeoutExpired:
+            raise unittest.SkipTest(
+                "Loading the model files timed out. Please check your internet connection."
+            )
+        except subprocess.CalledProcessError:
+            raise unittest.SkipTest("Loading the model files failed. ")
+
+        # Start the server
         server_out = Path("server.out").resolve()
         print(f"Starting the server. A detailed server log can be found on file {server_out}")
         with open(server_out, "a") as f:

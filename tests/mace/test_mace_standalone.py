@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,29 @@ if resolved_mace_script is None:
     )
 mace_script_path = Path(resolved_mace_script)
 
+# Default maximum time (in sec) to download the model files if not present
+timeout = 600
+
+# Arguments selecting the models used in the tests, for pre-downloading them
+TEST_MODELS = [
+    ["-s", "mace-mp", "-m", "medium", "--head", "mh0"],
+    ["-s", "omol"],
+]
+
+
+def cache_model_files(args: list[str]) -> None:
+    """
+    Download the model files into the same cache directory used for actual oet calculations.
+
+    args: list[str]
+        Arguments selecting the suite and model
+    """
+    subprocess.run(
+        [mace_script_path, "--download-only", *args],
+        check=True,
+        timeout=timeout,
+    )
+
 
 def run_mace(inputfile: str, output_file: str, args: list[str] | None = None) -> None:
     # Run the wrapper with an increased timeout as loading the MACE model files might take a while
@@ -35,6 +59,22 @@ def run_mace(inputfile: str, output_file: str, args: list[str] | None = None) ->
 
 
 class MACETests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """
+        Download the model files if necessary
+        """
+        print("Checking the model files and downloading them if necessary.")
+        try:
+            for args in TEST_MODELS:
+                cache_model_files(args)
+        except subprocess.TimeoutExpired:
+            raise unittest.SkipTest(
+                "Loading the model files timed out. Please check your internet connection."
+            )
+        except subprocess.CalledProcessError:
+            raise unittest.SkipTest("Loading the model files failed. ")
+
     def test_H2O_engrad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("H2O")
 
