@@ -190,16 +190,18 @@ class CalculatorRuntimeException(RuntimeError):
         self.stdout = stdout
 
 
-def _run_calc_in_process(
+def _make_cache_key(
     calc_module: str,
     calc_class: str,
-    run_kwargs: dict[str, Any],
-    max_memory_per_thread: int,
+    run_kwargs: Mapping[str, Any],
     inputfile_path: Path,
-) -> str:
+) -> CacheKey:
     """
-    Worker entrypoint. Runs in a separate process.
-    We lazily create & cache a calculator instance per unique setup.
+    Builds the key that identifies a calculator setup.
+
+    Calculations with the same key can reuse the same initialized calculator.
+    It is computed in the server process, which uses it to send a request to a worker
+    that already holds a matching calculator, and passed on to the worker as its cache key.
 
     Parameters
     ----------
@@ -207,19 +209,16 @@ def _run_calc_in_process(
         Module to load for calculator
     calc_class: str
         Calculator type
-    run_kwargs: dict
+    run_kwargs: Mapping[str, Any]
         Infos from client about the run
-    max_memory_per_thread: int
-        Maximum memory in MiB
     inputfile_path: Path
         The inputfile path.
 
     Returns
     -------
-    str
-        The STDOUT of the calculator's `run` function
+    CacheKey
+        The cache key of the calculator setup
     """
-
     # Make run_kwargs with only method-specific settings
     # It is assumed that all not parsed arguments are also method specific
     # Also add input dependent calculator settings
@@ -246,14 +245,49 @@ def _run_calc_in_process(
             f"{calc_class}.process_input_keywords() returned unhashable settings: {settings!r}"
         ) from exc
 
-    key: CacheKey = (
+    return (
         calc_module,
         calc_class,
         settings,
         tuple(run_kwargs["args_not_parsed"]),
     )
+
+
+def _run_calc_in_process(
+    calc_module: str,
+    calc_class: str,
+    key: CacheKey,
+    run_kwargs: dict[str, Any],
+    max_memory_per_thread: int,
+) -> tuple[str, list[CacheKey]]:
+    """
+    Worker entrypoint. Runs in a separate process.
+    We lazily create & cache a calculator instance per unique setup.
+
+    Parameters
+    ----------
+    calc_module: str
+        Module to load for calculator
+    calc_class: str
+        Calculator type
+    key: CacheKey
+        Cache key of the calculator setup, computed by the server with `_make_cache_key`
+    run_kwargs: dict
+        Infos from client about the run
+    max_memory_per_thread: int
+        Maximum memory in MiB
+
+    Returns
+    -------
+    str
+        The STDOUT of the calculator's `run` function
+    list[CacheKey]
+        The keys of all calculators cached in this worker after the run.
+        The server uses them to send later requests to a worker with a matching calculator.
+    """
     calc = _WORKER_CALC_CACHE.get(key)
     if calc is None:
+        cls = getattr(importlib.import_module(calc_module), calc_class)
         calc = cls()
         _WORKER_CALC_CACHE[key] = calc
         logger.debug(f"PID {os.getpid()}: Initialized new calculator with id: {key}")
@@ -279,7 +313,8 @@ def _run_calc_in_process(
 
         # Attach captured STDOUT to the exception
         raise CalculatorRuntimeException(buf.getvalue()) from e
-    return buf.getvalue()
+    # Report the cached calculators, which may have changed through eviction
+    return buf.getvalue(), list(_WORKER_CALC_CACHE.keys())
 
 
 class CoreLimiter:
@@ -385,12 +420,32 @@ class CalculatorClass:
         self._cls.extend_parser(parser)
 
 
+class WorkerSlot:
+    """
+    One worker process, wrapped in its own single-worker ProcessPoolExecutor.
+
+    With one shared pool, any idle worker takes the next request, regardless of which
+    calculators it holds. A separate executor per worker lets the server choose the worker.
+    The process is started on the first request sent to the slot.
+    """
+
+    def __init__(self, executor: ProcessPoolExecutor) -> None:
+        # Executor with a single worker process
+        self.executor = executor
+        # Whether a request is currently running in this slot
+        self.busy = False
+        # Keys of the calculators cached in the worker, as reported after its last successful job
+        self.keys: set[CacheKey] = set()
+        # Whether the slot has received a request yet, i.e. whether its process was started
+        self.used = False
+
+
 class OtoolServer:
     def __init__(
         self,
         calc_class: CalculatorClass,
         total_cores: int,
-        executor: ProcessPoolExecutor,
+        executors: Sequence[ProcessPoolExecutor],
         max_memory_per_thread: int,
         worker_pid_queue: SimpleQueue[int] | None = None,
     ):
@@ -398,8 +453,11 @@ class OtoolServer:
         self.calc_class = calc_class
         # Core limiter to prevent using more cores than the server has
         self.core_limiter = CoreLimiter(total_cores)
-        # Executor to run the actual calculation
-        self.executor = executor
+        # One single-worker executor per worker, so requests can be sent to a specific worker
+        self.slots = [WorkerSlot(executor) for executor in executors]
+        # Waitress handles requests in several threads. Choosing a slot and marking it busy
+        # must happen under one lock, otherwise two requests could choose the same idle slot.
+        self._slots_lock = threading.Lock()
         # Mechanism to handle a broken executor
         self._executor_lock = threading.Lock()
         self._executor_broken = False
@@ -447,6 +505,56 @@ class OtoolServer:
                 # If the worker exited (e.g. crashed or the pool was shut down) forget it
                 self._worker_pids.discard(pid)
         return workers
+
+    def _acquire_slot(self, key: CacheKey) -> WorkerSlot:
+        """
+        Chooses an idle worker slot for a request and marks it busy.
+
+        Preference order:
+        1. an idle worker that already holds a calculator for `key` (no initialization needed),
+        2. an idle worker that is already running (no new process, only a new calculator),
+           the one with the fewest cached calculators,
+        3. an idle slot whose process has not been started yet.
+
+        Parameters
+        ----------
+        key: CacheKey
+            Cache key of the requested calculator setup
+
+        Returns
+        -------
+        WorkerSlot
+            The chosen slot, marked busy. Release it with `_release_slot`.
+        """
+        with self._slots_lock:
+            idle = [slot for slot in self.slots if not slot.busy]
+            if not idle:
+                # Cannot happen while the number of slots equals the number of Waitress threads,
+                # as each thread handles at most one request at a time
+                raise RuntimeError("No idle worker available.")
+            # min() picks the first slot with the lowest tuple, False sorts before True
+            slot = min(idle, key=lambda s: (key not in s.keys, not s.used, len(s.keys)))
+            slot.busy = True
+            slot.used = True
+            return slot
+
+    def _release_slot(self, slot: WorkerSlot, keys: Sequence[CacheKey] | None) -> None:
+        """
+        Marks a slot idle again and stores the calculators its worker holds.
+
+        Parameters
+        ----------
+        slot: WorkerSlot
+            The slot to release
+        keys: Sequence[CacheKey] | None
+            Cache keys reported by the worker, or None if the job failed.
+            Then the previous keys are kept. They may be slightly out of date,
+            which only affects which worker is preferred, not the results.
+        """
+        with self._slots_lock:
+            if keys is not None:
+                slot.keys = set(keys)
+            slot.busy = False
 
     def status(self) -> dict[str, Any]:
         """
@@ -534,26 +642,44 @@ class OtoolServer:
         # Get per-job core demand
         ncores_job = get_ncores_from_input(inputfile_path)
 
-        # Gate by cores
-        self.core_limiter.acquire(ncores_job)
+        run_kwargs = {
+            "inputfile": str(inputfile_path),
+            "args_parsed": args,
+            "args_not_parsed": args_not_parsed,
+            "directory": str(working_dir),
+        }
+        # Identify the calculator setup, to prefer a worker that already holds it
         try:
-            # Submit the job to a separate process
-            run_kwargs = {
-                "inputfile": str(inputfile_path),
-                "args_parsed": args,
-                "args_not_parsed": args_not_parsed,
-                "directory": str(working_dir),
-            }
-            fut = self.executor.submit(
-                _run_calc_in_process,
+            key = _make_cache_key(
                 self.calc_class.import_module,
                 self.calc_class.calculator_name,
                 run_kwargs,
-                self.max_memory_per_thread,
                 inputfile_path,
             )
+        except SystemExit as e:
+            # Calculators may reject settings with SystemExit (like argparse). This now runs
+            # in the server process, so convert it to an error that is reported to the client
+            # instead of ending the request thread.
+            raise ValueError(f"Invalid calculator settings: {e}") from e
+
+        # Gate by cores
+        self.core_limiter.acquire(ncores_job)
+        slot: WorkerSlot | None = None
+        worker_keys: list[CacheKey] | None = None
+        try:
+            # Choose the worker inside the try block, so the cores are released if it fails
+            slot = self._acquire_slot(key)
+            # Submit the job to the chosen worker process
+            fut = slot.executor.submit(
+                _run_calc_in_process,
+                self.calc_class.import_module,
+                self.calc_class.calculator_name,
+                key,
+                run_kwargs,
+                self.max_memory_per_thread,
+            )
             # Will raise if the worker raised
-            output = fut.result()
+            output, worker_keys = fut.result()
         except BrokenExecutor as e:
             # If a worker process gets killed, e.g. by the OS's OOM killer, the process pool gets broken
             # and any subsequent requests will hang. The executor must be stopped and possibly restarted.
@@ -590,6 +716,8 @@ class OtoolServer:
         else:
             return {"status": "Success", "stdout": output}
         finally:
+            if slot is not None:
+                self._release_slot(slot, worker_keys)
             self.core_limiter.release(ncores_job)
 
     def parse_client_input(self, arguments: Sequence[str]) -> tuple[str, Namespace, list[str]]:
@@ -735,11 +863,11 @@ class PrintAvailableMethods(Action):
 def cleanup_and_exit(
     signum: int,
     _: FrameType | None,
-    executor: concurrent.futures.ProcessPoolExecutor,
+    executors: Sequence[concurrent.futures.ProcessPoolExecutor],
     parser: argparse.ArgumentParser,
 ) -> None:
     """
-    Handle termination signals by shutting down the executor and exiting the process.
+    Handle termination signals by shutting down the executors and exiting the process.
 
     Parameters
     ----------
@@ -748,14 +876,15 @@ def cleanup_and_exit(
     frame : FrameType or None
         The current stack frame at the moment the signal was received, supplied
         automatically by the Python signal machinery. Typically unused.
-    executor : concurrent.futures.ProcessPoolExecutor
-        The process pool executor whose worker processes should be terminated
+    executors : Sequence[concurrent.futures.ProcessPoolExecutor]
+        The process pool executors whose worker processes should be terminated
         cleanly before exiting.
     parser : argparse.ArgumentParser
         The argument parser whose ``exit()`` method is used to terminate the program.
     """
     print(f"PID {os.getpid()} received signal {signum}, shutting down...")
-    executor.shutdown(wait=False, cancel_futures=True)
+    for executor in executors:
+        executor.shutdown(wait=False, cancel_futures=True)
     parser.exit(0)
 
 
@@ -848,26 +977,30 @@ def main() -> None:
     if ignored_args:
         logger.warning("The following arguments will be ignored: " + " ".join(ignored_args))
 
-    signal.signal(signal.SIGTERM, lambda s, f: cleanup_and_exit(s, f, executor, parser))
-    signal.signal(signal.SIGINT, lambda s, f: cleanup_and_exit(s, f, executor, parser))
+    signal.signal(signal.SIGTERM, lambda s, f: cleanup_and_exit(s, f, executors, parser))
+    signal.signal(signal.SIGINT, lambda s, f: cleanup_and_exit(s, f, executors, parser))
     if sys.platform != "win32":
-        signal.signal(signal.SIGHUP, lambda s, f: cleanup_and_exit(s, f, executor, parser))
+        signal.signal(signal.SIGHUP, lambda s, f: cleanup_and_exit(s, f, executors, parser))
 
     # Create workers
     workers = args.nthreads
     # Use spawn start method so CUDA can be initialized safely in worker processes
     mp_ctx = mp.get_context("spawn")
     # Workers report their PIDs through this queue, used for the /status endpoint.
-    # It must come from the same "spawn" context as the executor, so that it can be
+    # It must come from the same "spawn" context as the executors, so that it can be
     # passed to the worker processes.
     worker_pid_queue: SimpleQueue[int] = mp_ctx.SimpleQueue()
-    # Initialize the ProcessPool
-    executor = ProcessPoolExecutor(
-        max_workers=workers,
-        initializer=worker_initializer,
-        initargs=(worker_pid_queue,),
-        mp_context=mp_ctx,
-    )
+    # One single-worker executor per worker, so that the server can choose the worker
+    # for each request (see `WorkerSlot`). Each starts its process on its first request.
+    executors = [
+        ProcessPoolExecutor(
+            max_workers=1,
+            initializer=worker_initializer,
+            initargs=(worker_pid_queue,),
+            mp_context=mp_ctx,
+        )
+        for _ in range(workers)
+    ]
 
     # Make a CalculatorClass getting the hooks on calculators argument parsing
     # Info on calculator type is store in the object for client requests
@@ -877,7 +1010,7 @@ def main() -> None:
     server = OtoolServer(
         calc_class=calcClass,
         total_cores=args.nthreads,  # or another CLI flag like --total-cores
-        executor=executor,
+        executors=executors,
         max_memory_per_thread=args.memory_per_thread,
         worker_pid_queue=worker_pid_queue,
     )
