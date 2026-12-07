@@ -48,6 +48,7 @@ from oet.core.misc import get_ncores_from_input
 
 if typing.TYPE_CHECKING:
     from argparse import Namespace
+    from multiprocessing.queues import SimpleQueue
 
 
 # Cache of initialized calculators: each worker process populates its own copy of the cache
@@ -131,6 +132,55 @@ def _evict_until_within_limits(mem_limit_mib: int, protected_key: CacheKey | Non
         # Refresh current memory usage
         rss = psutil.Process(os.getpid()).memory_info().rss / (1024**2)
     logger.debug(f"PID {os.getpid()}: Memory use after: {rss} / {target}")
+
+
+def _memory_mib(procs: Sequence[psutil.Process]) -> tuple[float, set[str]]:
+    """
+    Sum the memory of the given processes in MiB.
+    Use PSS on Linux and USS macOS, Windows.
+    RSS is the fallback and overcounts shared pages.
+    Processes that exit while being measured are skipped.
+
+    Parameters
+    ----------
+    procs: Sequence[psutil.Process]
+        Processes to measure
+
+    Returns
+    -------
+    float
+        Summed memory in MiB
+    set[str]
+        Memory metrics used ("pss", "uss" or "rss")
+    """
+
+    # Sum in bytes, convert to MiB once at the end
+    total = 0
+    metrics: set[str] = set()
+    # Iterate over the processes.
+    for proc in procs:
+        try:
+            # Check if PSS is available, else use USS.
+            # RSS counts shared pages (e.g. the torch libraries mapped by every worker)
+            # fully in each process, so a sum of RSS values would count them several times.
+            # PSS divides shared pages between the processes using them, so values can be summed.
+            # USS counts only private pages, so it slightly underestimates instead.
+            full_info = proc.memory_full_info()
+            metric = "pss" if hasattr(full_info, "pss") else "uss"
+            value = getattr(full_info, metric)
+        except psutil.NoSuchProcess:
+            # The process exited after it was listed, so it no longer uses memory
+            continue
+        # Fallback RSS: memory_full_info() reads more detailed data (on Linux /proc/<pid>/smaps),
+        # which can be denied, e.g. by a hardened /proc, while the basic RSS is still readable
+        except (psutil.AccessDenied, psutil.ZombieProcess):
+            try:
+                metric, value = "rss", proc.memory_info().rss
+            except psutil.Error:
+                continue
+        total += value
+        metrics.add(metric)
+    return total / (1024**2), metrics
 
 
 class CalculatorRuntimeException(RuntimeError):
@@ -279,6 +329,24 @@ class CoreLimiter:
             self.available = min(self.available, self.total)
             self._cv.notify_all()
 
+    def snapshot(self) -> dict[str, int]:
+        """
+        Returns the total, used and available cores
+
+        Returns
+        -------
+        dict[str, int]
+            The total, used, and available cores.
+        """
+        # Hold the lock so that a job acquiring or releasing cores at the same time
+        # cannot produce inconsistent numbers
+        with self._cv:
+            return {
+                "total": self.total,
+                "in_use": self.total - self.available,
+                "available": self.available,
+            }
+
 
 class CalculatorClass:
     """
@@ -324,6 +392,7 @@ class OtoolServer:
         total_cores: int,
         executor: ProcessPoolExecutor,
         max_memory_per_thread: int,
+        worker_pid_queue: SimpleQueue[int] | None = None,
     ):
         # Calculator class used to build parser
         self.calc_class = calc_class
@@ -336,6 +405,103 @@ class OtoolServer:
         self._executor_broken = False
         # Maximum memory of the server in MiB
         self.max_memory_per_thread = max_memory_per_thread
+        # Each worker puts its PID into this queue when it starts (see `worker_initializer`).
+        # ProcessPoolExecutor has no public API to list its workers, so they report themselves.
+        self._worker_pid_queue = worker_pid_queue
+        # Every PID is put into the queue only once, so the PIDs taken from it are kept here
+        self._worker_pids: set[int] = set()
+        # Waitress handles requests in several threads, so two /status requests can call
+        # `_live_workers` at the same time. The lock prevents that, as both would
+        # take items from the queue and modify `_worker_pids` concurrently.
+        self._worker_pids_lock = threading.Lock()
+
+    def _live_workers(self) -> list[psutil.Process]:
+        """
+        Returns the worker processes, sorted by PID.
+
+        Collects the PIDs reported by new workers and forgets workers that have exited.
+        A worker that has not finished starting yet is not listed, its memory then
+        counts as `other_mib` in the status.
+
+        Returns
+        -------
+        list[psutil.Process]
+            Current worker processes
+        """
+        workers: list[psutil.Process] = []
+        with self._worker_pids_lock:
+            # Take the PIDs of workers started since the last call
+            if self._worker_pid_queue is not None:
+                while not self._worker_pid_queue.empty():
+                    self._worker_pids.add(self._worker_pid_queue.get())
+            for pid in sorted(self._worker_pids):
+                try:
+                    proc = psutil.Process(pid)
+                    # Guard against the OS reusing the PID of an exited worker:
+                    # workers are direct children of the server, an unrelated process is not
+                    if proc.ppid() == os.getpid():
+                        workers.append(proc)
+                        continue
+                except psutil.NoSuchProcess:
+                    pass
+                # If the worker exited (e.g. crashed or the pool was shut down) forget it
+                self._worker_pids.discard(pid)
+        return workers
+
+    def status(self) -> dict[str, Any]:
+        """
+        Collects the server status: cores, workers and memory usage.
+
+        Returns
+        -------
+        dict[str, Any]
+            The status report
+        """
+        # Check for broken calculators
+        with self._executor_lock:
+            broken = self._executor_broken
+
+        # Get PID and memory
+        server_proc = psutil.Process(os.getpid())
+        server_mib, metrics = _memory_mib([server_proc])
+
+        workers = []
+        workers_mib = 0.0
+        # PIDs already counted for a worker, so they are not counted again under "other"
+        in_worker_tree: set[int] = set()
+        for proc in self._live_workers():
+            try:
+                # Include subprocesses started by the worker, e.g. external binaries
+                tree = [proc, *proc.children(recursive=True)]
+            except psutil.NoSuchProcess:
+                # The worker exited after `_live_workers` returned
+                continue
+            in_worker_tree.update(p.pid for p in tree)
+            worker_mib, worker_metrics = _memory_mib(tree)
+            metrics |= worker_metrics
+            workers_mib += worker_mib
+            workers.append({"pid": proc.pid, "memory_mib": round(worker_mib, 1)})
+
+        # Other descendants of the server, e.g. the multiprocessing resource tracker
+        # or a worker that is still starting and has not reported its PID yet.
+        # Counting them keeps `total_mib` complete.
+        others = [p for p in server_proc.children(recursive=True) if p.pid not in in_worker_tree]
+        other_mib, other_metrics = _memory_mib(others)
+        metrics |= other_metrics
+
+        # Metrics are joined, e.g. "pss+rss", if the fallback was needed for some processes
+        return {
+            "status": "Unavailable" if broken else "OK",
+            "cores": self.core_limiter.snapshot(),
+            "workers": workers,
+            "memory": {
+                "metric": "+".join(sorted(metrics)),
+                "server_mib": round(server_mib, 1),
+                "workers_mib": round(workers_mib, 1),
+                "other_mib": round(other_mib, 1),
+                "total_mib": round(server_mib + workers_mib + other_mib, 1),
+            },
+        }
 
     def handle_client(self, content: Mapping[str, Any]) -> dict[str, Any]:
         """
@@ -472,6 +638,12 @@ def create_app(server: OtoolServer) -> Flask:
     def healthz() -> Response:
         return jsonify({"status": "OK"})
 
+    @app.get("/status")
+    def status() -> tuple[Response, int]:
+        report = server.status()
+        # 503 lets monitoring tools detect a broken worker pool from the status code alone
+        return jsonify(report), 200 if report["status"] == "OK" else 503
+
     @app.post("/calculate")
     def calculate() -> Response:
         try:
@@ -587,12 +759,24 @@ def cleanup_and_exit(
     parser.exit(0)
 
 
-def worker_initializer() -> None:
-    """Initialize a worker process by restoring default signal handling."""
+def worker_initializer(pid_queue: SimpleQueue[int] | None = None) -> None:
+    """
+    Initialize a worker process by restoring default signal handling
+    and reporting its PID to the server.
+
+    Parameters
+    ----------
+    pid_queue: SimpleQueue[int] | None
+        Queue the PID of the worker is put into
+    """
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     if sys.platform != "win32":
         signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    # The initializer runs once in every new worker, before its first task,
+    # so the server learns about each worker as soon as it exists
+    if pid_queue is not None:
+        pid_queue.put(os.getpid())
 
 
 def main() -> None:
@@ -673,9 +857,16 @@ def main() -> None:
     workers = args.nthreads
     # Use spawn start method so CUDA can be initialized safely in worker processes
     mp_ctx = mp.get_context("spawn")
+    # Workers report their PIDs through this queue, used for the /status endpoint.
+    # It must come from the same "spawn" context as the executor, so that it can be
+    # passed to the worker processes.
+    worker_pid_queue: SimpleQueue[int] = mp_ctx.SimpleQueue()
     # Initialize the ProcessPool
     executor = ProcessPoolExecutor(
-        max_workers=workers, initializer=worker_initializer, mp_context=mp_ctx
+        max_workers=workers,
+        initializer=worker_initializer,
+        initargs=(worker_pid_queue,),
+        mp_context=mp_ctx,
     )
 
     # Make a CalculatorClass getting the hooks on calculators argument parsing
@@ -688,6 +879,7 @@ def main() -> None:
         total_cores=args.nthreads,  # or another CLI flag like --total-cores
         executor=executor,
         max_memory_per_thread=args.memory_per_thread,
+        worker_pid_queue=worker_pid_queue,
     )
 
     # Start the server
