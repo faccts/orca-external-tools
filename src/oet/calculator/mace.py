@@ -114,6 +114,7 @@ def _use_cache_dir(cache_dir: str) -> None:
         Directory to store downloaded model files in
     """
     Path(cache_dir).mkdir(parents=True, exist_ok=True)
+    # The following patch does not work for MACE-POLAR models which are currently not supported by OET.
     mace_foundations.get_cache_dir = lambda: Path(cache_dir)
 
 
