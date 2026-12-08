@@ -43,8 +43,10 @@ if resolved_uma_script is None:
     )
 uma_script_path = Path(resolved_uma_script)
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 60
 # Default ID and port of server. Change if needed
 ip_port = "127.0.0.1:9000"
 # UMA model to use
@@ -72,7 +74,7 @@ def cache_model_files(basemodel: str, param: str = "omol") -> None:
             param,
         ],
         check=True,
-        timeout=timeout,
+        timeout=timeout_download,
     )
 
 
@@ -82,7 +84,7 @@ def run_uma(inputfile: str, output_file: str) -> None:
         script_path=uma_client_path,
         outfile=output_file,
         args=["--bind", ip_port, "--model", uma_model],
-        timeout=60,
+        timeout=timeout_run,
     )
 
 

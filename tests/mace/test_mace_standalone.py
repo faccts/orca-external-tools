@@ -23,8 +23,10 @@ if resolved_mace_script is None:
     )
 mace_script_path = Path(resolved_mace_script)
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 30
 
 # Arguments selecting the models used in the tests, for pre-downloading them
 TEST_MODELS = [
@@ -43,7 +45,7 @@ def cache_model_files(args: list[str]) -> None:
     subprocess.run(
         [mace_script_path, "--download-only", *args],
         check=True,
-        timeout=timeout,
+        timeout=timeout_download,
     )
 
 
@@ -53,7 +55,7 @@ def run_mace(inputfile: str, output_file: str, args: list[str] | None = None) ->
         inputfile=inputfile,
         script_path=mace_script_path,
         outfile=output_file,
-        timeout=30,
+        timeout=timeout_run,
         args=args,
     )
 

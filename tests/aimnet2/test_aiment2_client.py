@@ -49,8 +49,10 @@ ip_port = "127.0.0.1:9000"
 # Model for running the tests
 aimnet_model = "aimnet2"
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 30
 
 
 def cache_model_files(model: str) -> None:
@@ -67,7 +69,7 @@ def cache_model_files(model: str) -> None:
             "--model",
             model,
         ],
-        timeout=timeout,
+        timeout=timeout_download,
         check=True,
     )
 
@@ -78,7 +80,7 @@ def run_aimnet2(inputfile: str, output_file: str) -> None:
         script_path=aimnet2_client_path,
         outfile=output_file,
         args=["--bind", ip_port],
-        timeout=30,
+        timeout=timeout_run,
     )
 
 

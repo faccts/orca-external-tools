@@ -23,8 +23,10 @@ from oet.core.test_utilities import (
 # Model for running the tests
 aimnet_model = "aimnet2"
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 30
 
 # Get the path to the script that should be tested
 resolved_aimnet2_script = shutil.which("oet_aimnet2")
@@ -50,14 +52,17 @@ def cache_model_files(model: str) -> None:
             "--model",
             model,
         ],
-        timeout=timeout,
+        timeout=timeout_download,
         check=True,
     )
 
 
 def run_aimnet2(inputfile: str, output_file: str) -> None:
     run_wrapper(
-        inputfile=inputfile, script_path=aimnet2_script_path, outfile=output_file, timeout=30
+        inputfile=inputfile,
+        script_path=aimnet2_script_path,
+        outfile=output_file,
+        timeout=timeout_run,
     )
 
 

@@ -23,8 +23,10 @@ if resolved_uma_script is None:
     )
 uma_script_path = Path(resolved_uma_script)
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 60
 # UMA model to use
 uma_model = "uma-s-1p1"
 
@@ -48,13 +50,18 @@ def cache_model_files(basemodel: str, param: str = "omol") -> None:
             param,
         ],
         check=True,
-        timeout=timeout,
+        timeout=timeout_download,
     )
 
 
 def run_uma(inputfile: str, output_file: str) -> None:
     # Run the wrapper with an increased timeout as loading the UMA model files might take a while
-    run_wrapper(inputfile=inputfile, script_path=uma_script_path, outfile=output_file, timeout=60)
+    run_wrapper(
+        inputfile=inputfile,
+        script_path=uma_script_path,
+        outfile=output_file,
+        timeout=timeout_run,
+    )
 
 
 class UmaTests(unittest.TestCase):

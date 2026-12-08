@@ -43,8 +43,10 @@ if resolved_mace_standalone is None:
     )
 mace_standalone_path = Path(resolved_mace_standalone)
 
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 30
 # Default ID and port of server. Change if needed
 ip_port = "127.0.0.1:9000"
 
@@ -65,7 +67,7 @@ def cache_model_files(args: list[str]) -> None:
     subprocess.run(
         [mace_standalone_path, "--download-only", *args],
         check=True,
-        timeout=timeout,
+        timeout=timeout_download,
     )
 
 
@@ -76,7 +78,7 @@ def run_mace(inputfile: str, output_file: str, args: list[str]) -> None:
         inputfile=inputfile,
         script_path=mace_script_path,
         outfile=output_file,
-        timeout=30,
+        timeout=timeout_run,
         args=args,
     )
 
