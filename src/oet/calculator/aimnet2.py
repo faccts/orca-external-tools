@@ -845,10 +845,6 @@ class Aimnet2Calc(BaseCalc):
         if not self._calc:
             raise RuntimeError("Calculator could not be initialized.")
 
-        # Set number of threads per call
-        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
-        torch.set_num_threads(calc_data.ncores)
-
         results = self._calc(**aimnet2_input)
 
         energy = float(results["energy"].detach()) / ENERGY_CONVERSION["eV"]
@@ -883,6 +879,11 @@ class Aimnet2Calc(BaseCalc):
         """
 
         settings = self.process_input_keywords(args_parsed, calc_data)
+
+        # Set number of threads per call, before setup, so that model
+        # construction (and torch.compile) also respects the core limit.
+        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
+        torch.set_num_threads(calc_data.ncores)
 
         # Set the calculator up
         self.setup(settings)

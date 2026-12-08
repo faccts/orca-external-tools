@@ -345,22 +345,22 @@ class MopacCalc(BaseCalc):
 
         with aux_path.open() as f:
             for line in f:
-                match = header.match(line)
+                header_match = header.match(line)
 
-                if match is None:
+                if header_match is None:
                     continue
 
-                name = requested.get(match.group(1).upper())
+                name = requested.get(header_match.group(1).upper())
 
                 # Skip arrays that were not requested.
                 if name is None:
                     continue
 
                 # Get the declared number of entries.
-                count = int(match.group(2))
+                count = int(header_match.group(2))
 
                 # Read values from the header line.
-                raw_values = match.group(3).split()
+                raw_values = header_match.group(3).split()
 
                 # Read continuation lines until all values are collected.
                 while len(raw_values) < count:
