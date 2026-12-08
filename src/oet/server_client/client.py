@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Module for sending input to server
+Module for sending input to server.
+
 """
 
+import json
 import os
 import sys
-import traceback
 from argparse import ArgumentParser
-
-import requests
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 
 from oet import __version__ as version
 
@@ -24,50 +25,48 @@ def send_to_server(
     ----------
     host_port: str
         Host:Port of the server
-    inputfile: str
-        Name of the inputfile written by ORCA
-    nthreads : int
-        Number of threads to use for the calculation
+    arguments: list[str]
+        Arguments to forward to the server's calculator
     """
-
-    host, port = host_port.split(":")
-    url = f"http://{host}:{port}/calculate"
-    payload = {"arguments": arguments, "directory": os.getcwd()}
+    payload = json.dumps({"arguments": arguments, "directory": os.getcwd()})
     try:
-        response = requests.post(url, json=payload)
-        response.raise_for_status()
-        data = response.json()
-        # Check for correct return type.
-        if not isinstance(data, dict):
-            raise TypeError("Invalid server response: expected a JSON object")
-        # Print the stdout of the calculation, if any
-        print(data.get("stdout", ""), end="")
-        # Get status
-        status = data.get("status")
-        # Terminate if the status is an error
-        if status == "Error":
-            print(
-                f"Server calculation failed ({data.get('error_type')}): "
-                f"{data.get('error_message')}",
-                file=sys.stderr,
+        with closing(HTTPConnection(host_port)) as conn:
+            conn.request(
+                "POST", "/calculate", body=payload, headers={"Content-Type": "application/json"}
             )
-            if data.get("traceback"):
-                print(data["traceback"], file=sys.stderr)
-            sys.exit(1)
-
-    except requests.exceptions.Timeout:
-        print("Connection timed out.")
-        sys.exit(1)
-    except requests.exceptions.ConnectionError as e:
+            response = conn.getresponse()
+            body = response.read()
+    except (OSError, HTTPException) as e:
         print(f"Connection error: {e}")
         sys.exit(1)
-    except requests.exceptions.HTTPError as e:
-        print(f"HTTP error: {e}")
+
+    if 300 <= response.status < 400:
+        print(
+            f"HTTP redirect ({response.status}) received. Target: {response.getheader('Location')}. "
+            "Redirects are not supported. Please configure the final OET server address."
+        )
         sys.exit(1)
-    except Exception as e:
-        print(f"Unexpected error: {type(e).__name__}: {e}")
-        traceback.print_exc()
-        print(f"Received the following from server: {data}")
+    if response.status != 200:
+        print(f"HTTP error: {response.status} {response.reason}. Received: {body!r}")
+        sys.exit(1)
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        print(f"Invalid JSON response from server: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(data, dict):
+        print(f"Invalid server response, expected a JSON object. Received: {data!r}")
+        sys.exit(1)
+
+    # Print the stdout of the calculation, if any
+    print(data.get("stdout", ""), end="")
+    if data.get("status") != "Success":
+        print(
+            f"Server calculation failed ({data.get('error_type')}): {data.get('error_message')}",
+            file=sys.stderr,
+        )
+        if data.get("traceback"):
+            print(data["traceback"], file=sys.stderr)
         sys.exit(1)
 
 
