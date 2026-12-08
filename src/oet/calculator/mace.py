@@ -461,9 +461,6 @@ class MaceCalc(BaseCalc):
             The calculation results.
         """
 
-        # set the number of threads
-        torch.set_num_threads(calc_data.ncores)
-
         # make ase atoms object for calculation
         atoms = Atoms(symbols=atom_types, positions=coordinates)
         atoms.info = {"charge": calc_data.charge, "spin": calc_data.mult}
@@ -511,6 +508,11 @@ class MaceCalc(BaseCalc):
         """
 
         settings = self.process_input_keywords(args_parsed, calc_data)
+
+        # Set number of threads per call, before setup, so that model
+        # construction also respects the core limit.
+        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
+        torch.set_num_threads(calc_data.ncores)
 
         # Setup calculator if not already set.
         # This is important as usage on a server would otherwise cause an initialization with every call so that nothing is gained.
