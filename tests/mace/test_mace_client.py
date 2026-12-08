@@ -1,53 +1,46 @@
-import os
-import shutil
-import signal
-import subprocess
 import unittest
-from pathlib import Path
 
 from oet.core.test_utilities import (
     OH,
     WATER,
+    download_models,
+    find_script,
     get_filenames,
     read_hess_file,
     read_result_file,
     run_wrapper,
-    wait_for_server,
+    start_server,
+    stop_server,
     write_input_file,
     write_xyz_file,
 )
 
 # Get the path to the script that should be tested
-resolved_mace_script = shutil.which("oet_client")
-if resolved_mace_script is None:
-    raise RuntimeError(
-        "The 'oet_client' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-mace_script_path = Path(resolved_mace_script)
+mace_client_path = find_script("oet_client")
+# Get the path to the standalone script for downloading the model files.
+mace_standalone_path = find_script("oet_mace")
 
-resolved_server_script = shutil.which("oet_server")
-if resolved_server_script is None:
-    raise RuntimeError(
-        "The 'oet_server' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-mace_server_path = Path(resolved_server_script)
-
-# Default maximum time (in sec) to download the model files if not present
-timeout = 600
+# Maximum time (in sec) to download the model files if not present
+timeout_download = 600
+# Maximum time (in sec) for a single wrapper run (includes loading the model files)
+timeout_run = 30
 # Default ID and port of server. Change if needed
 ip_port = "127.0.0.1:9000"
 
+# Arguments selecting the models used in the tests, for pre-downloading them
+TEST_MODELS = [
+    ["-s", "mace-mp", "-m", "medium", "--head", "mh0"],
+    ["-s", "omol"],
+]
+
 
 def run_mace(inputfile: str, output_file: str, args: list[str]) -> None:
-    # Run the wrapper with an increased timeout as loading the MACE model files might take a while
     args.extend(["--bind", ip_port])
     run_wrapper(
         inputfile=inputfile,
-        script_path=mace_script_path,
+        script_path=mace_client_path,
         outfile=output_file,
-        timeout=30,
+        timeout=timeout_run,
         args=args,
     )
 
@@ -56,32 +49,17 @@ class MACETests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """
-        Test starting the server
+        Download the model files if necessary and start the server
         """
-        server_out = Path("server.out").resolve()
-        print(f"Starting the server. A detailed server log can be found on file {server_out}")
-        with open(server_out, "a") as f:
-            cls.server = subprocess.Popen(
-                [mace_server_path, "mace", "--bind", ip_port, "--nthreads", "2"],
-                stdout=f,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        # Wait for the server to be ready.
-        wait_for_server(
-            process=cls.server,
-            ip_port=ip_port,
-            timeout=30.0,
-        )
+        download_models(mace_standalone_path, TEST_MODELS, timeout=timeout_download)
+        cls.server = start_server("mace", ip_port)
 
     @classmethod
     def tearDownClass(cls):
         """
         Shut the server at the end
         """
-        print("Killing the server.")
-        os.killpg(os.getpgid(cls.server.pid), signal.SIGTERM)
-        cls.server.wait(timeout=10)
+        stop_server(cls.server)
 
     def test_H2O_engrad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("H2O")

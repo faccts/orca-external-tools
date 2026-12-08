@@ -14,8 +14,15 @@ Wrapper around MACE calculators to use ORCA's `otool_external` interface.
 | Common | `--default-dtype` | `float32` (MD speed) or `float64` (optimization accuracy) | — |
 | Common | `--device` | Compute device, e.g. `cpu`, `cuda` | Auto / framework default |
 | Common | `--compile` | Enable torch.compile using MACE's default compilation mode | Off |
+| Common | `-c, --cachedir` | Directory to store downloaded model files in | `oet/assets/mace` |
+| Common | `--download-only` | Only download the model files for the given suite and model into the cache directory, then exit (no input file needed) | Off |
 | MP only | `--dispersion` | Enable D3 dispersion correction | Off |
 | MP only | `--damping` | Advanced dispersion damping controls | — |
 | MP only | `--dispersion-xc` | Exchange-correlation functional for dispersion | — |
 | MP only | `--dispersion-cutoff` | Dispersion cutoff distance | — |
 | MP only | `--head` | MACE head selection for multi-head variants | — |
+
+## Model files
+
+Downloaded model files are stored in `oet/assets/mace` inside the installation, or in the directory given with `-c, --cachedir`.
+To download a model before running calculations, e.g. on a cluster node with internet access, use `oet_mace --download-only` with the same suite, model and cache directory, e.g. `oet_mace --download-only -s mp -m medium`.
