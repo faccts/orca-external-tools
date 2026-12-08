@@ -1,11 +1,10 @@
-import shutil
-import subprocess
 import unittest
-from pathlib import Path
 
 from oet.core.test_utilities import (
     OH,
     WATER,
+    download_models,
+    find_script,
     get_filenames,
     read_hess_file,
     read_result_file,
@@ -20,6 +19,9 @@ from oet.core.test_utilities import (
 # v0.2 is bit-exact deterministic across runs and between standalone
 # wrapper and server paths, so places=6 holds.
 
+# Get the path to the script that should be tested
+aimnet2_script_path = find_script("oet_aimnet2")
+
 # Model for running the tests
 aimnet_model = "aimnet2"
 
@@ -27,34 +29,6 @@ aimnet_model = "aimnet2"
 timeout_download = 600
 # Maximum time (in sec) for a single wrapper run (includes loading the model files)
 timeout_run = 30
-
-# Get the path to the script that should be tested
-resolved_aimnet2_script = shutil.which("oet_aimnet2")
-if resolved_aimnet2_script is None:
-    raise RuntimeError(
-        "The 'oet_aimnet2' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-aimnet2_script_path = Path(resolved_aimnet2_script)
-
-
-def cache_model_files(model: str) -> None:
-    """
-    Wrapper to check if the required model files are present. If not, they are downloaded.
-
-    model: str
-        Model for computing the test cases.
-    """
-    subprocess.run(
-        [
-            aimnet2_script_path,
-            "--download-only",
-            "--model",
-            model,
-        ],
-        timeout=timeout_download,
-        check=True,
-    )
 
 
 def run_aimnet2(inputfile: str, output_file: str) -> None:
@@ -70,21 +44,14 @@ class Aimnet2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """
-        Downloading the model files if necessary.
+        Download the model files if necessary. A failed download fails the tests.
         """
-        # Pre-download AIMNet2 model files
-        print("Checking the model files and downloading them if necessary.")
-
-        try:
-            cache_model_files(aimnet_model)
-        except subprocess.TimeoutExpired as e:
-            raise TimeoutError(
-                "Loading the model files timed out. "
-                "Please check your internet connection and consider "
-                "increasing the timeout."
-            ) from e
-        except subprocess.CalledProcessError as e:
-            raise RuntimeError("Loading the model files failed.") from e
+        download_models(
+            aimnet2_script_path,
+            [["--model", aimnet_model]],
+            timeout=timeout_download,
+            skip_on_failure=False,
+        )
 
     def test_H2O_engrad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("H2O")

@@ -1,47 +1,24 @@
-import os
-import shutil
-import signal
-import subprocess
 import unittest
-from pathlib import Path
 
 from oet.core.test_utilities import (
     OH,
     WATER,
+    download_models,
+    find_script,
     get_filenames,
     read_hess_file,
     read_result_file,
     run_wrapper,
-    wait_for_server,
+    start_server,
+    stop_server,
     write_input_file,
     write_xyz_file,
 )
 
 # Get the path to the script that should be tested
-resolved_aimnet2_client = shutil.which("oet_client")
-if resolved_aimnet2_client is None:
-    raise RuntimeError(
-        "The 'oet_client' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-aimnet2_client_path = Path(resolved_aimnet2_client)
-
-resolved_server_script = shutil.which("oet_server")
-if resolved_server_script is None:
-    raise RuntimeError(
-        "The 'oet_server' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-aimnet2_server_path = Path(resolved_server_script)
-
+aimnet2_client_path = find_script("oet_client")
 # Get the path to the script for downloading model files.
-resolved_aimnet2_script = shutil.which("oet_aimnet2")
-if resolved_aimnet2_script is None:
-    raise RuntimeError(
-        "The 'oet_aimnet2' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-aimnet2_script_path = Path(resolved_aimnet2_script)
+aimnet2_script_path = find_script("oet_aimnet2")
 
 # Default ID and port of server. Change if needed
 ip_port = "127.0.0.1:9000"
@@ -53,25 +30,6 @@ aimnet_model = "aimnet2"
 timeout_download = 600
 # Maximum time (in sec) for a single wrapper run (includes loading the model files)
 timeout_run = 30
-
-
-def cache_model_files(model: str) -> None:
-    """
-    Wrapper to check if the required model files are present. If not, they are downloaded.
-
-    model: str
-        Model for computing the test cases.
-    """
-    subprocess.run(
-        [
-            aimnet2_script_path,
-            "--download-only",
-            "--model",
-            model,
-        ],
-        timeout=timeout_download,
-        check=True,
-    )
 
 
 def run_aimnet2(inputfile: str, output_file: str) -> None:
@@ -88,54 +46,23 @@ class Aimnet2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """
-        Downloading the model files if necessary and starting the server
+        Download the model files if necessary and start the server.
+        A failed download fails the tests.
         """
-        # Pre-download AIMNet2 model files
-        print("Checking the model files and downloading them if necessary.")
-
-        try:
-            cache_model_files(aimnet_model)
-        except subprocess.TimeoutExpired as e:
-            raise TimeoutError(
-                "Loading the model files timed out. "
-                "Please check your internet connection and consider "
-                "increasing the timeout."
-            ) from e
-        except subprocess.CalledProcessError as e:
-            raise RuntimeError("Loading the model files failed.") from e
-
-        # Set up the server
-        server_out = Path("server.out").resolve()
-        print(f"Starting the server. A detailed server log can be found on file {server_out}")
-        with open(server_out, "a") as f:
-            cls.server = subprocess.Popen(
-                [
-                    aimnet2_server_path,
-                    "aimnet2",
-                    "--bind",
-                    ip_port,
-                    "--nthreads",
-                    "2",
-                ],
-                stdout=f,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        # Wait for the server to be ready.
-        wait_for_server(
-            process=cls.server,
-            ip_port=ip_port,
-            timeout=30.0,
+        download_models(
+            aimnet2_script_path,
+            [["--model", aimnet_model]],
+            timeout=timeout_download,
+            skip_on_failure=False,
         )
+        cls.server = start_server("aimnet2", ip_port)
 
     @classmethod
     def tearDownClass(cls):
         """
         Shut the server at the end
         """
-        print("Killing the server.")
-        os.killpg(os.getpgid(cls.server.pid), signal.SIGTERM)
-        cls.server.wait(timeout=10)
+        stop_server(cls.server)
 
     def test_H2O_engrad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("H2O_client")

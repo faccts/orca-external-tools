@@ -1,11 +1,10 @@
-import shutil
-import subprocess
 import unittest
-from pathlib import Path
 
 from oet.core.test_utilities import (
     OH,
     WATER,
+    download_models,
+    find_script,
     get_filenames,
     read_hess_file,
     read_result_file,
@@ -15,13 +14,7 @@ from oet.core.test_utilities import (
 )
 
 # Get the path to the script that should be tested
-resolved_uma_script = shutil.which("oet_uma")
-if resolved_uma_script is None:
-    raise RuntimeError(
-        "The 'goet_xtb' script was not found in PATH. "
-        "Run the tests with the project's virtual environment activated."
-    )
-uma_script_path = Path(resolved_uma_script)
+uma_script_path = find_script("oet_uma")
 
 # Maximum time (in sec) to download the model files if not present
 timeout_download = 600
@@ -30,26 +23,12 @@ timeout_run = 60
 # UMA model to use. None: use the calculator's default model (currently uma-s-1p2).
 # The reference values below must be regenerated whenever this model changes.
 uma_model: str | None = None
-
-
-def cache_model_files(basemodel: str | None, param: str = "omol") -> None:
-    """
-    Wrapper to set up an UMA calculator that downloads the model files into the same cache-directory used for actual oet calculations.
-
-    basemodel: str | None
-        Basemodel used to calculate the test cases. None: the calculator's default model.
-    param: str, default: omol
-        Parameter set.
-    """
-    cmd = [uma_script_path, "--download-only", "--task", param]
-    if basemodel:
-        cmd += ["--model", basemodel]
-    subprocess.run(cmd, check=True, timeout=timeout_download)
+# Arguments selecting the model used in the tests, for pre-downloading it
+model_args = ["--task", "omol"] + (["--model", uma_model] if uma_model else [])
 
 
 def run_uma(inputfile: str, output_file: str) -> None:
     args = ["--model", uma_model] if uma_model else None
-    # Run the wrapper with an increased timeout as loading the UMA model files might take a while
     run_wrapper(
         inputfile=inputfile,
         script_path=uma_script_path,
@@ -63,18 +42,9 @@ class UmaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """
-        Test starting the server
+        Download the model files if necessary
         """
-        # Pre-download UMA model files
-        print("Checking the model files and downloading them if necessary.")
-        try:
-            cache_model_files(uma_model)
-        except subprocess.TimeoutExpired:
-            raise unittest.SkipTest(
-                "Loading the model files timed out. Please check your internet connection."
-            )
-        except subprocess.CalledProcessError:
-            raise unittest.SkipTest("Loading the model files failed. ")
+        download_models(uma_script_path, [model_args], timeout=timeout_download)
 
     def test_H2O_engrad(self):
         xyz_file, input_file, engrad_out, output_file = get_filenames("H2O")

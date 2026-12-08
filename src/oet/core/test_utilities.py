@@ -3,9 +3,13 @@ Utilities used in the test suite
 """
 
 import multiprocessing as mp
+import os
+import shutil
+import signal
 import socket
 import subprocess
 import time
+import unittest
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -288,7 +292,7 @@ def _worker(
 
 
 def wait_for_server(
-    process: subprocess.Popen[str],
+    process: subprocess.Popen[Any],
     ip_port: str,
     timeout: float = 60.0,
     poll_interval: float = 0.1,
@@ -298,7 +302,7 @@ def wait_for_server(
 
     Parameters
     ----------
-    process: subprocess.Popen[str]
+    process: subprocess.Popen[Any]
         The subprocess used for starting the server.
     id_port: str
         The server address.
@@ -333,6 +337,122 @@ def wait_for_server(
         time.sleep(poll_interval)
 
     raise TimeoutError(f"Server did not become ready within {timeout:.0f} s.")
+
+
+def find_script(name: str) -> Path:
+    """
+    Resolve an oet script from PATH.
+
+    Parameters
+    ----------
+    name: str
+        Name of the script like "oet_<calc_name>".
+
+    Returns
+    -------
+    Path
+        Path to the script.
+    """
+    resolved = shutil.which(name)
+    if resolved is None:
+        raise RuntimeError(
+            f"The '{name}' script was not found in PATH. "
+            "Run the tests with the project's virtual environment activated."
+        )
+    return Path(resolved)
+
+
+def download_models(
+    script: str | Path,
+    model_args: list[list[str]],
+    timeout: float,
+    skip_on_failure: bool = False,
+) -> None:
+    """
+    Download model files into the cache directory used for actual oet calculations.
+
+    Parameters
+    ----------
+    script: str | Path
+        Standalone oet script supporting --download-only.
+    model_args: list[list[str]]
+        One list of arguments per model selection.
+    timeout: float
+        Maximum time (seconds) for each download.
+    skip_on_failure: bool, default: False
+        Skip the tests if the download fails or times out. Otherwise raise.
+    """
+    print("Checking the model files and downloading them if necessary.")
+    for args in model_args:
+        try:
+            subprocess.run([script, "--download-only", *args], check=True, timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            msg = "Loading the model files timed out. Please check your internet connection."
+            if skip_on_failure:
+                raise unittest.SkipTest(msg) from e
+            raise TimeoutError(f"{msg} Consider increasing the timeout.") from e
+        except subprocess.CalledProcessError as e:
+            msg = "Loading the model files failed."
+            if skip_on_failure:
+                raise unittest.SkipTest(msg) from e
+            raise RuntimeError(msg) from e
+
+
+def start_server(
+    calculator: str,
+    ip_port: str,
+    nthreads: int = 2,
+    log_file: str | Path = "server.out",
+) -> subprocess.Popen[bytes]:
+    """
+    Start an oet server and wait until it accepts connections.
+
+    Parameters
+    ----------
+    calculator: str
+        Calculator served by the server.
+    ip_port: str
+        Address the server binds to.
+    nthreads: int, default: 2
+        Number of server threads.
+    log_file: str | Path, default: "server.out"
+        File the server log is appended to.
+
+    Returns
+    -------
+    subprocess.Popen[bytes]
+        The server process. Shut it down with `stop_server`.
+    """
+    server_out = Path(log_file).resolve()
+    print(f"Starting the server. A detailed server log can be found on file {server_out}")
+    with open(server_out, "a") as f:
+        server = subprocess.Popen(
+            [find_script("oet_server"), calculator, "--bind", ip_port, "--nthreads", str(nthreads)],
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    try:
+        wait_for_server(process=server, ip_port=ip_port, timeout=30.0)
+    except BaseException:
+        stop_server(server)
+        raise
+    return server
+
+
+def stop_server(server: subprocess.Popen[Any]) -> None:
+    """
+    Shut down a server started with start_server, including its child processes.
+
+    Parameters
+    ----------
+    server: subprocess.Popen[Any]
+        The server process.
+    """
+    if server.poll() is None:
+        print("Killing the server.")
+        os.killpg(os.getpgid(server.pid), signal.SIGTERM)
+        server.wait(timeout=10)
 
 
 class TimeoutCallError(StrEnum):
