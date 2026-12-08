@@ -71,6 +71,17 @@ If you want to keep multiple servers running for different types of calculations
 you have to specify different ports for the server and clients with the `-b <hostname>:<port>` keyword. 
 Provide the keyword to the client via the ORCA input line `Ext_Params "-b <hostname>:<port>"`.
 
+#### Server status
+A running server reports its state at `GET /status`, e.g. `curl -s 127.0.0.1:8888/status`:
+- `cores`: total, used and available cores.
+- `workers`: PID and memory of each live worker process.
+- `memory`: memory of the server process, the workers (including subprocesses they start) and
+  other helper processes, and their sum `total_mib`, in MiB.
+
+Workers load their model on their first calculation, so check the status once every worker that
+will be used has run one, e.g. after a short test calculation with the same settings.
+The endpoint returns HTTP 503 if the worker pool is broken.
+
 ### AIMNet2 options
 
 `oet_aimnet2` and the `oet_server aimnet2` server expose model-selection
