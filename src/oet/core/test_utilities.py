@@ -8,12 +8,15 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import time
 import unittest
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import psutil
 
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue
@@ -451,7 +454,13 @@ def stop_server(server: subprocess.Popen[Any]) -> None:
     """
     if server.poll() is None:
         print("Killing the server.")
-        os.killpg(os.getpgid(server.pid), signal.SIGTERM)
+        if sys.platform == "win32":
+            # No process groups on Windows: terminate the worker processes, then the server
+            parent = psutil.Process(server.pid)
+            for proc in [*parent.children(recursive=True), parent]:
+                proc.terminate()
+        else:
+            os.killpg(os.getpgid(server.pid), signal.SIGTERM)
         server.wait(timeout=10)
 
 
