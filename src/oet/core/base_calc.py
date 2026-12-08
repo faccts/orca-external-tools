@@ -24,7 +24,7 @@ from math import isfinite
 from pathlib import Path
 
 from oet import __version__ as version
-from oet.core.definitions import Property
+from oet.core.definitions import Feature
 from oet.core.misc import (
     check_multi_progs,
     check_path,
@@ -239,8 +239,8 @@ class BaseCalc(ABC):
     extend_parser:
         Here, the parser can be extended with individual arguments
         They are provided to the calc routine unpacked
-    DEFAULT_PROPERTIES:
-        The properties every calculator has per default.
+    DEFAULT_FEATURES:
+        The features every calculator supports per default.
         Can be overwritten by the calculators.
     """
 
@@ -248,12 +248,12 @@ class BaseCalc(ABC):
     # Overwrite in wrapper if you require newer versions
     minimal_python_version: tuple[int, int] = (3, 10)
 
-    # A set of properties that will per default be assumed to be supported by every calculator.
-    # Will be used to initialize `self.available_properties`.
-    DEFAULT_PROPERTIES = frozenset(
+    # A set of features that will per default be assumed to be supported by every calculator.
+    # Will be used to initialize `self.available_features`.
+    DEFAULT_FEATURES = frozenset(
         {
-            Property.ENERGY,
-            Property.GRADIENT,
+            Feature.ENERGY,
+            Feature.GRADIENT,
         }
     )
 
@@ -261,10 +261,10 @@ class BaseCalc(ABC):
         """
         Initialize object variables.
         """
-        # The properties that are supported by a specific calculator.
+        # The features that are supported by a specific calculator.
         # Per default, energies and gradients are assumed to be supported.
-        # Can be adjusted by adding/removing specific properties of the calculator instance.
-        self.available_properties: set[Property] = set(self.DEFAULT_PROPERTIES)
+        # Can be adjusted by adding/removing specific features of the calculator instance.
+        self.available_features: set[Feature] = set(self.DEFAULT_FEATURES)
 
     @property
     def PROGRAM_NAMES(self) -> list[str] | None:
@@ -339,20 +339,20 @@ class BaseCalc(ABC):
             # doesn't support them. No calculation was attempted, so there is nothing to debug:
             # remove the tmp dir that CalculationData already created (unlike a genuine runtime
             # failure below, which leaves it on disk for debugging).
-            if calc_data.dohess and not Property.HESSIAN in self.available_properties:
+            if calc_data.dohess and not Feature.HESSIAN in self.available_features:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support Hessian calculations, "
                     "but one was requested in the ORCA input file."
                 )
             # Abort early if a gradient calculation was requested and this calculator doesn't support it.
-            if calc_data.dograd and not Property.GRADIENT in self.available_properties:
+            if calc_data.dograd and not Feature.GRADIENT in self.available_features:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support gradient calculations, "
                     "but one was requested in the ORCA input file."
                 )
-            if calc_data.pointcharges and not Property.POINT_CHARGES in self.available_properties:
+            if calc_data.pointcharges and not Feature.POINT_CHARGES in self.available_features:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support point charges, "

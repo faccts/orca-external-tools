@@ -15,7 +15,7 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import Property
+from oet.core.definitions import Feature
 from oet.core.misc import (
     check_path,
     mult_to_nue,
@@ -30,8 +30,8 @@ _POINTCHARGE_HARDNESS: int = 1000
 
 
 class XtbCalc(BaseCalc):
-    # For xtb, in addition to the default properties, also Hessians are available.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN} | {Property.POINT_CHARGES}
+    # For xtb, in addition to the default features, also Hessians and point charges are available.
+    DEFAULT_FEATURES = BaseCalc.DEFAULT_FEATURES | {Feature.HESSIAN, Feature.POINT_CHARGES}
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:
@@ -185,17 +185,17 @@ class XtbCalc(BaseCalc):
 
     def prepare_pointcharge_file(self, calc_data: CalculationData) -> Path:
         """
-        Prepare and write the point charge file for xtb.
-        The file should have the format:
+        Write the point charge file for xtb.
+        Each row has the format:
         charge, x, y, z, chemical_hardness
-        The 5th chemical_hardness column is specific to xtb.
-        To prevent the damped Coulomb interaction applied by xtb per default, add a 5th column with an arbitrarily high
-        chemical hardness. If a row already has a 5th column (hardness or element symbol), no 5th column is added.
+        The 5th chemical_hardness column is specific to xtb. If ORCA provided no hardness for a point
+        charge, an arbitrarily high chemical hardness is written to prevent the damped Coulomb
+        interaction applied by xtb per default.
 
         Parameters
         ----------
         calc_data: CalculationData
-            Calculation data. Its point charge file must be set
+            Calculation data. Its point charges must be set
 
         Returns
         -------
@@ -204,12 +204,12 @@ class XtbCalc(BaseCalc):
 
         Raises
         ------
-        ValueError: If a row of the point charge file has fewer than 4 columns
+        RuntimeError: If no point charges are set
         """
         if not calc_data.pointcharges:
             raise RuntimeError("Point charge file is None.")
         point_charges = calc_data.pointcharges
-        output_file = calc_data.basename + ".xtb.pcgrad"
+        output_file = calc_data.basename + ".xtb.pc"
         with open(output_file, "w", encoding="utf-8") as file:
             # Write the number of point charges
             file.write(f"{len(point_charges)}\n")

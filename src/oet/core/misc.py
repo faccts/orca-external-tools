@@ -741,7 +741,10 @@ def read_point_charges_from_file(
         ...
 
     where N is the number of point charges, Q the point charge, and X, Y, and Z the coordinates.
-    An optional, 5th column is containing floats is also read.
+    An optional, 5th column containing floats is also read.
+    In case of xtb, an arbitrarily high chemical hardness is passed to suppress
+    Coulomb damping of point charges, similar to the approach used in
+    ORCA's XTB/QM2 ONIOM scheme.
 
     Parameters
     ----------
@@ -759,13 +762,13 @@ def read_point_charges_from_file(
 
     point_charges: list[tuple[float, tuple[float, float, float], float | None]] = []
 
-    with open(filename, "r", encoding="utf-8") as file:
+    with open(filename) as file:
         # Read the number of entries
         n = int(file.readline().strip())
 
         for i in range(n):
             # Read and convert the floating-point values
-            values = list(map(float, file.readline().split()))
+            values = [float(value) for value in file.readline().split()]
 
             if len(values) not in (4, 5):
                 raise ValueError(

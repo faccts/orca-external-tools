@@ -14,9 +14,29 @@ ENERGY_CONVERSION = {
 }
 
 
-class Property(StrEnum):
+class Feature(StrEnum):
     """
-    Properties that are supported by ORCA via external tools.
+    Features a calculator can support. BaseCalc.run() checks them against the ORCA request
+    before calc() is called.
+
+    Outputs the calculator produces:
+    ENERGY:
+        Total energy.
+    GRADIENT:
+        Nuclear gradient.
+    HESSIAN:
+        Nuclear Hessian.
+
+    Inputs the calculator accepts:
+    POINT_CHARGES:
+        Point charges from ORCA (not supported by default).
+        If supported, the calculator must include the point charges in the energy and gradient
+        and, if a gradient is requested, return the gradient on the point charges as
+        CalculationResult.pcgrad, so that both .engrad and .pcgrad files can be written correctly.
+        If a point charge file is given to a calculator that doesn't support it,
+        BaseCalc.run() aborts before calc() is ever called.
+        Note: ORCA currently doesn't support point charges together with a Hessian,
+        so the two are mutually exclusive in practice. This is not enforced here.
     """
 
     ENERGY = "energy"
