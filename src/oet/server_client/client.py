@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from argparse import ArgumentParser
+from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 
 from oet import __version__ as version
@@ -29,28 +30,37 @@ def send_to_server(
     """
     payload = json.dumps({"arguments": arguments, "directory": os.getcwd()})
     try:
-        conn = HTTPConnection(host_port)
-        conn.request(
-            "POST", "/calculate", body=payload, headers={"Content-Type": "application/json"}
-        )
-        response = conn.getresponse()
-        body = response.read()
-        conn.close()
+        with closing(HTTPConnection(host_port)) as conn:
+            conn.request(
+                "POST", "/calculate", body=payload, headers={"Content-Type": "application/json"}
+            )
+            response = conn.getresponse()
+            body = response.read()
     except (OSError, HTTPException) as e:
         print(f"Connection error: {e}")
         sys.exit(1)
 
+    if 300 <= response.status < 400:
+        print(
+            f"HTTP redirect ({response.status}) received. Target: {response.getheader('Location')}. "
+            "Redirects are not supported. Please configure the final OET server address."
+        )
+        sys.exit(1)
     if response.status != 200:
         print(f"HTTP error: {response.status} {response.reason}. Received: {body!r}")
         sys.exit(1)
-    data = json.loads(body)
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        print(f"Invalid JSON response from server: {e}", file=sys.stderr)
+        sys.exit(1)
     if not isinstance(data, dict):
         print(f"Invalid server response, expected a JSON object. Received: {data!r}")
         sys.exit(1)
 
     # Print the stdout of the calculation, if any
     print(data.get("stdout", ""), end="")
-    if data.get("status") == "Error":
+    if data.get("status") != "Success":
         print(
             f"Server calculation failed ({data.get('error_type')}): {data.get('error_message')}",
             file=sys.stderr,
