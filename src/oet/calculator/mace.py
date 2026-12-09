@@ -7,9 +7,11 @@ import sys
 import warnings
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
+from oet import ASSETS_DIR
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
 from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
 from oet.core.misc import xyzfile_to_at_coord
@@ -21,6 +23,7 @@ try:
             "ignore",
             message="Environment variable TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD detected",
         )
+        import mace.calculators.foundations_models as mace_foundations
         from ase.calculators.calculator import PropertyNotImplementedError
         from mace.calculators.foundations_models import mace_mp, mace_omol
         from mace.calculators.mace import MACECalculator
@@ -45,6 +48,9 @@ except ImportError as e:
     print("[MISSING] ase not found:", e)
     sys.exit(1)
 
+# Directory for downloaded MACE model files, instead of the MACE default ~/.cache/mace
+DEFAULT_CACHE_DIR = ASSETS_DIR / "mace"
+
 
 @dataclass(frozen=True, slots=True)
 class MaceSettings:
@@ -68,8 +74,48 @@ class MaceSettings:
     default_dtype: str
     # The head of the MACE model.
     head: str | None
+    # Directory to store downloaded model files in.
+    cache_dir: str
     # Compile the model.
     compile_model: bool = False
+
+
+def _normalize_suite(suite: str) -> str:
+    """
+    Map the suite names "mace-mp"/"mace-omol" to "mp"/"omol".
+
+    Parameters
+    ----------
+    suite: str
+        The suite name to be normalized.
+
+    Returns
+    -------
+    str
+        The normalized suite.
+    """
+    if suite.startswith("mace"):
+        suite = suite.split("-", 1)[1]
+    return suite
+
+
+def _use_cache_dir(cache_dir: str) -> None:
+    """
+    Make MACE download model files to `cache_dir`.
+
+    MACE has no parameter for the download directory: `mace_mp` and `mace_omol` call
+    `get_cache_dir()` from `mace.tools.utils`, which returns $XDG_CACHE_HOME/mace or ~/.cache/mace.
+    Replace the function in `foundations_models`, which imported it by name.
+    Changing XDG_CACHE_HOME instead would also move the caches of other libraries.
+
+    Parameters
+    ----------
+    cache_dir: str
+        Directory to store downloaded model files in
+    """
+    Path(cache_dir).mkdir(parents=True, exist_ok=True)
+    # The following patch does not work for MACE-POLAR models which are currently not supported by OET.
+    mace_foundations.get_cache_dir = lambda: Path(cache_dir)
 
 
 class MaceCalc(BaseCalc):
@@ -95,6 +141,8 @@ class MaceCalc(BaseCalc):
         """
         if self._calc and not force:
             return
+        # Change the cache dir to the requested directory
+        _use_cache_dir(settings.cache_dir)
         match settings.suite:
             case "mp":
                 kwargs: dict[str, object] = {
@@ -223,6 +271,24 @@ class MaceCalc(BaseCalc):
                 "Recommended for repeated calculations in server mode. Will be ignored when running Hessian calculations. "
             ),
         )
+        parser.add_argument(
+            "-c",
+            "--cachedir",
+            type=str,
+            default=str(DEFAULT_CACHE_DIR),
+            metavar="DIR",
+            dest="cache_dir",
+            help="The cache directory to store downloaded model files. "
+            f'Default: "{DEFAULT_CACHE_DIR}".',
+        )
+        parser.add_argument(
+            "--download-only",
+            action="store_true",
+            default=False,
+            dest="download_only",
+            help="Only download the model files without performing an actual calculation. "
+            "Respects the suite, model and cache dir defined via command line. ",
+        )
 
     @classmethod
     def process_input_keywords(
@@ -244,10 +310,7 @@ class MaceCalc(BaseCalc):
             The settings for the current calculation.
         """
 
-        suite = args_parsed.suite
-
-        if suite.startswith("mace"):
-            suite = suite.split("-", 1)[1]
+        suite = _normalize_suite(args_parsed.suite)
 
         if args_parsed.dispersion and suite != "mp":
             print(
@@ -276,8 +339,58 @@ class MaceCalc(BaseCalc):
             device=args_parsed.device,
             default_dtype=args_parsed.default_dtype,
             head=args_parsed.head,
+            cache_dir=args_parsed.cache_dir,
             compile_model=compile_model,
         )
+
+    def handle_special_args(self, input_args: list[str] | None = None) -> bool:
+        """
+        Handle special arguments that don't require an input file.
+
+        Parameters
+        ----------
+        input_args: list[str] | None
+            The input arguments.
+
+        Returns
+        -------
+        bool
+            Whether special arguments were handled and the script can exit or not.
+        """
+        # Create an argument parser and parse.
+        parser = ArgumentParser(add_help=False)
+        self.extend_parser(parser=parser)
+        args_parsed, _ = parser.parse_known_args(input_args)
+
+        if not args_parsed.download_only:
+            return False
+
+        # Without an input file, build the settings directly from the arguments.
+        # The model is only loaded once to trigger the download, so CPU and no compilation suffice.
+        settings = MaceSettings(
+            suite=_normalize_suite(args_parsed.suite),
+            model=args_parsed.model,
+            dispersion=args_parsed.dispersion,
+            damping=args_parsed.damping,
+            dispersion_xc=args_parsed.dispersion_xc,
+            dispersion_cutoff=args_parsed.dispersion_cutoff,
+            device="cpu",
+            default_dtype=args_parsed.default_dtype,
+            head=args_parsed.head,
+            cache_dir=args_parsed.cache_dir,
+            compile_model=False,
+        )
+        print(f"Downloading model files if necessary to {settings.cache_dir}.")
+        # Setting up the calculator downloads the model with MACE's own name/URL resolution,
+        # as there is no separate download function for all suites.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Environment variable TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD detected",
+            )
+            self.set_calculator(settings)
+        print("Done")
+        return True
 
     def _get_hessian(self, atoms: Atoms) -> list[float]:
         """
@@ -349,9 +462,6 @@ class MaceCalc(BaseCalc):
             The calculation results.
         """
 
-        # set the number of threads
-        torch.set_num_threads(calc_data.ncores)
-
         # make ase atoms object for calculation
         atoms = Atoms(symbols=atom_types, positions=coordinates)
         atoms.info = {"charge": calc_data.charge, "spin": calc_data.mult}
@@ -400,6 +510,11 @@ class MaceCalc(BaseCalc):
 
         settings = self.process_input_keywords(args_parsed, calc_data)
 
+        # Set number of threads per call, before setup, so that model
+        # construction also respects the core limit.
+        # ORCA may change ncores in subsequent calls, e.g. in NumFreq or GOAT
+        torch.set_num_threads(calc_data.ncores)
+
         # Setup calculator if not already set.
         # This is important as usage on a server would otherwise cause an initialization with every call so that nothing is gained.
         # Catch the warning that the `weights_only` bool is not set during `torch.load`. This will not affect the calculation.
@@ -422,6 +537,8 @@ def main() -> None:
     Main routine for execution.
     """
     calculator = MaceCalc()
+    if calculator.handle_special_args():
+        return
     inputfile, args, args_not_parsed = calculator.parse_args()
     calculator.run(inputfile=inputfile, args_parsed=args, args_not_parsed=args_not_parsed)
 
