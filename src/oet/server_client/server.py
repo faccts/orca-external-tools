@@ -175,7 +175,7 @@ def _run_calc_in_process(
     # Also add input dependent calculator settings
     mod = importlib.import_module(calc_module)
     cls = getattr(mod, calc_class)
-    calc_data = CalculationData(inputfile_path, None)
+    calc_data = CalculationData(inputfile_path, None, needs_tmpdir=cls.needs_tmpdir)
     settings = cls.process_input_keywords(
         args_parsed=run_kwargs["args_parsed"], calc_data=calc_data
     )
@@ -512,7 +512,9 @@ def create_app(server: OtoolServer) -> Flask:
             result = server.handle_client({"arguments": arguments, "directory": directory})
             return jsonify(result)
 
-        except Exception as e:
+        # SystemExit (e.g. a calculator's sys.exit() at import) would end the request thread
+        # without an answer, so that the client waits forever.
+        except (Exception, SystemExit) as e:
             output = {
                 "status": "Error",
                 "error_message": str(e),

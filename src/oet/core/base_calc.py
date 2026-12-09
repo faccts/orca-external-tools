@@ -48,6 +48,7 @@ CALCULATOR_CLASSES = {
     "mlatom": ("oet.calculator.mlatom", "MlatomCalc"),
     "mopac": ("oet.calculator.mopac", "MopacCalc"),
     "tblite": ("oet.calculator.tblite", "TbliteCalc"),
+    "tblite_api": ("oet.calculator.tblite_api", "TbliteApiCalc"),
     "uma": ("oet.calculator.uma", "UmaCalc"),
     "xtb": ("oet.calculator.xtb", "XtbCalc"),
 }
@@ -78,7 +79,12 @@ class CalculationData:
     Holds the data for a given calculation. Performs file handling and input reading
     """
 
-    def __init__(self, inputfile: str | Path, program_names: Sequence[str] | None) -> None:
+    def __init__(
+        self,
+        inputfile: str | Path,
+        program_names: Sequence[str] | None,
+        needs_tmpdir: bool = True,
+    ) -> None:
         """
         Initialize the calculation data. Also, create tmp dir
 
@@ -88,6 +94,8 @@ class CalculationData:
             Name  or Path of the input file
         program_names: Sequence[str] | None
             List of program names that are tried to detect for settings path to program
+        needs_tmpdir: bool, default: True
+            Whether to create a scratch directory and copy the input files into it
         """
         # Store the original input file location
         # This should not be needed after reading
@@ -129,8 +137,13 @@ class CalculationData:
         self.basename: str = self._orig_xyzfile.name.removesuffix(".xyz")
         # Directory the calculation was called from
         self.start_dir: Path = Path.cwd()
-        # Tmp directory to run the calculation in
-        self.tmp_dir: Path = self.orca_input_dir / self.basename
+        # Whether a scratch directory is used
+        self.needs_tmpdir: bool = needs_tmpdir
+        # Tmp directory to run the calculation in. Without scratch directory, this is the
+        # ORCA input directory, so that `run()` can always change to `tmp_dir`.
+        self.tmp_dir: Path = (
+            self.orca_input_dir / self.basename if needs_tmpdir else self.orca_input_dir
+        )
         # Output file read by ORCA
         self.orca_engrad = self.orca_input_dir / (self.basename + ".engrad")
         # Hessian output file read by ORCA (only written if self.dohess)
@@ -145,23 +158,31 @@ class CalculationData:
 
         # Set up tmp dir and copy files
         # -----------------------------
-        files_to_copy = [self._orig_xyzfile]
-        if self._orig_pointcharges:
-            files_to_copy.append(self._orig_pointcharges)
-        # Make tmp directory so that every calculation is performed in its own directory
-        copied_files = copy_files_to_tmpdir(
-            files_to_copy=files_to_copy,
-            tmp_dir=self.tmp_dir,
-        )
-        # Structure file in tmp directory (should be used for calculation)
-        self.xyzfile: Path = copied_files[0]
-        # Point charge file in tmp directory (should be used for calculation)
-        self.pointcharges: Path | None = copied_files[1] if self._orig_pointcharges else None
+        if needs_tmpdir:
+            files_to_copy = [self._orig_xyzfile]
+            if self._orig_pointcharges:
+                files_to_copy.append(self._orig_pointcharges)
+            # Make tmp directory so that every calculation is performed in its own directory
+            copied_files = copy_files_to_tmpdir(
+                files_to_copy=files_to_copy,
+                tmp_dir=self.tmp_dir,
+            )
+            # Structure file in tmp directory (should be used for calculation)
+            self.xyzfile: Path = copied_files[0]
+            # Point charge file in tmp directory (should be used for calculation)
+            self.pointcharges: Path | None = copied_files[1] if self._orig_pointcharges else None
+        else:
+            # Nothing is copied, so the original structure file is read in place
+            self.xyzfile = self._orig_xyzfile
+            # No calculator reads point charges yet. Needed once BaseCalc.run() checks them (#60):
+            # self.pointcharges = self._orig_pointcharges
 
     def remove_tmp(self) -> None:
         """
-        Removes tmp dir. Goes back to starting dir, if necessary
+        Removes tmp dir, if one was created. Goes back to starting dir, if necessary.
         """
+        if not self.needs_tmpdir:
+            return
         # Go to starting directory (if not done before)
         if Path.cwd() == self.tmp_dir:
             os.chdir(self.start_dir)
@@ -230,6 +251,10 @@ class BaseCalc(ABC):
     # Minimal Python version required;
     # Overwrite in wrapper if you require newer versions
     minimal_python_version: tuple[int, int] = (3, 10)
+
+    # Whether a scratch directory is created for each calculation.
+    # Overwrite with False in wrappers that need no scratch files (e.g. Python APIs).
+    needs_tmpdir: bool = True
 
     # A set of properties that will per default be assumed to be supported by every calculator.
     # Will be used to initialize `self.available_properties`.
@@ -316,7 +341,11 @@ class BaseCalc(ABC):
             os.chdir(directory)
         try:
             # Set filenames and paths according to inputfile name. Also make tmpdir
-            calc_data = CalculationData(inputfile=inputfile, program_names=self.PROGRAM_NAMES)
+            calc_data = CalculationData(
+                inputfile=inputfile,
+                program_names=self.PROGRAM_NAMES,
+                needs_tmpdir=self.needs_tmpdir,
+            )
             # Abort early if a Hessian was requested but this calculator doesn't support it.
             # No calculation was attempted, so there is nothing to debug: remove the tmp dir
             # that CalculationData already created (unlike a genuine runtime failure below,
