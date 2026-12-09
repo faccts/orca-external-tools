@@ -24,7 +24,7 @@ from math import isfinite
 from pathlib import Path
 
 from oet import __version__ as version
-from oet.core.definitions import Property
+from oet.core.definitions import Feature
 from oet.core.misc import (
     check_multi_progs,
     check_path,
@@ -35,6 +35,7 @@ from oet.core.misc import (
     search_path,
     write_hess_output,
     write_output,
+    write_pcgrad_output,
 )
 
 # Full list of all available calculator types.
@@ -66,11 +67,15 @@ class CalculationResult:
         Gradient in Hartree/Bohr, leave empty if dograd=False
     hessian: list[float]
         Flattened row-major Hessian in Hartree/Bohr^2, leave empty if dohess=False
+    pcgrad: list[float]
+        Gradient on the point charges in Hartree/Bohr (Q1X, Q1Y, Q1Z, Q2X, ...),
+        must be filled if dograd=True and point charges are given, otherwise leave empty
     """
 
     energy: float
     gradient: list[float] = field(default_factory=list)
     hessian: list[float] = field(default_factory=list)
+    pcgrad: list[float] = field(default_factory=list)
 
 
 class CalculationData:
@@ -119,6 +124,11 @@ class CalculationData:
         )
         # Number of atoms (needed to write output for ORCA)
         self.natoms = nat_from_xyzfile(self._orig_xyzfile)
+        # Number of point charges (0 if none are given). The point charge file
+        # starts with the number of charges, like an xyz file with the number of atoms.
+        self.npointcharges: int = (
+            nat_from_xyzfile(self._orig_pointcharges) if self._orig_pointcharges else 0
+        )
 
         # Paths and filenames
         # -------------------
@@ -135,6 +145,9 @@ class CalculationData:
         self.orca_engrad = self.orca_input_dir / (self.basename + ".engrad")
         # Hessian output file read by ORCA (only written if self.dohess)
         self.orca_hess = self.orca_input_dir / (self.basename + ".hess")
+        # Point charge gradient output file read by ORCA
+        # (only written if self.dograd and point charges are given)
+        self.orca_pcgrad = self.orca_input_dir / (self.basename + ".pcgrad")
         # Temporary output file for the external program
         # At the end of the run. this will be printed to STDOUT and deleted
         self.output_file = self.tmp_dir / (self.basename + ".out")
@@ -155,7 +168,8 @@ class CalculationData:
         )
         # Structure file in tmp directory (should be used for calculation)
         self.xyzfile: Path = copied_files[0]
-        # Point charge file in tmp directory (should be used for calculation)
+        # Point charge file in tmp directory (should be used for calculation).
+        # Calculators that need the charges read it with misc.read_point_charges.
         self.pointcharges: Path | None = copied_files[1] if self._orig_pointcharges else None
 
     def remove_tmp(self) -> None:
@@ -222,8 +236,8 @@ class BaseCalc(ABC):
     extend_parser:
         Here, the parser can be extended with individual arguments
         They are provided to the calc routine unpacked
-    DEFAULT_PROPERTIES:
-        The properties every calculator has per default.
+    DEFAULT_FEATURES:
+        The features every calculator supports per default.
         Can be overwritten by the calculators.
     """
 
@@ -231,12 +245,12 @@ class BaseCalc(ABC):
     # Overwrite in wrapper if you require newer versions
     minimal_python_version: tuple[int, int] = (3, 10)
 
-    # A set of properties that will per default be assumed to be supported by every calculator.
-    # Will be used to initialize `self.available_properties`.
-    DEFAULT_PROPERTIES = frozenset(
+    # A set of features that will per default be assumed to be supported by every calculator.
+    # Will be used to initialize `self.available_features`.
+    DEFAULT_FEATURES = frozenset(
         {
-            Property.ENERGY,
-            Property.GRADIENT,
+            Feature.ENERGY,
+            Feature.GRADIENT,
         }
     )
 
@@ -244,10 +258,10 @@ class BaseCalc(ABC):
         """
         Initialize object variables.
         """
-        # The properties that are supported by a specific calculator.
+        # The features that are supported by a specific calculator.
         # Per default, energies and gradients are assumed to be supported.
-        # Can be adjusted by adding/removing specific properties of the calculator instance.
-        self.available_properties: set[Property] = set(self.DEFAULT_PROPERTIES)
+        # Can be adjusted by adding/removing specific features of the calculator instance.
+        self.available_features: set[Feature] = set(self.DEFAULT_FEATURES)
 
     @property
     def PROGRAM_NAMES(self) -> list[str] | None:
@@ -277,8 +291,9 @@ class BaseCalc(ABC):
 
         Returns
         -------
-        CalcResult: energy in Hartree, and, if requested, gradient in Hartree/Bohr
-            and flattened row-major Hessian in Hartree/Bohr^2
+        CalcResult: energy in Hartree, and, if requested, gradient in Hartree/Bohr,
+            flattened row-major Hessian in Hartree/Bohr^2 and, if point charges are given
+            together with a gradient request, the gradient on the point charges in Hartree/Bohr
         """
 
     def run(
@@ -317,22 +332,28 @@ class BaseCalc(ABC):
         try:
             # Set filenames and paths according to inputfile name. Also make tmpdir
             calc_data = CalculationData(inputfile=inputfile, program_names=self.PROGRAM_NAMES)
-            # Abort early if a Hessian was requested but this calculator doesn't support it.
-            # No calculation was attempted, so there is nothing to debug: remove the tmp dir
-            # that CalculationData already created (unlike a genuine runtime failure below,
-            # which leaves it on disk for debugging).
-            if calc_data.dohess and not Property.HESSIAN in self.available_properties:
+            # Abort early if a Hessian or point charges were requested but this calculator
+            # doesn't support them. No calculation was attempted, so there is nothing to debug:
+            # remove the tmp dir that CalculationData already created (unlike a genuine runtime
+            # failure below, which leaves it on disk for debugging).
+            if calc_data.dohess and not Feature.HESSIAN in self.available_features:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support Hessian calculations, "
                     "but one was requested in the ORCA input file."
                 )
             # Abort early if a gradient calculation was requested and this calculator doesn't support it.
-            if calc_data.dograd and not Property.GRADIENT in self.available_properties:
+            if calc_data.dograd and not Feature.GRADIENT in self.available_features:
                 calc_data.remove_tmp()
                 raise RuntimeError(
                     f"{type(self).__name__} does not support gradient calculations, "
                     "but one was requested in the ORCA input file."
+                )
+            if calc_data.pointcharges and not Feature.POINT_CHARGES in self.available_features:
+                calc_data.remove_tmp()
+                raise RuntimeError(
+                    f"{type(self).__name__} does not support point charges, "
+                    "but a point charge file was given in the ORCA input file."
                 )
             # Run the routine performing actual calculation
             try:
@@ -392,6 +413,12 @@ class BaseCalc(ABC):
             if calc_data.dohess:
                 write_hess_output(
                     filename=calc_data.orca_hess, nat=calc_data.natoms, hessian=result.hessian
+                )
+            if calc_data.dograd and calc_data.pointcharges:
+                write_pcgrad_output(
+                    filename=calc_data.orca_pcgrad,
+                    npc=calc_data.npointcharges,
+                    pcgrad=result.pcgrad,
                 )
             # Write program output to STDOUT
             if calc_data.output_file.exists():

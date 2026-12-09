@@ -22,7 +22,7 @@ from requests.exceptions import HTTPError
 
 from oet import ASSETS_DIR
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Feature
 from oet.core.misc import (
     resolve_model_file,
     xyzfile_to_at_coord,
@@ -218,8 +218,8 @@ class Aimnet2Calc(BaseCalc):
         "on": True,
         "off": False,
     }
-    # For AIMNet2, in addition to the default properties, also Hessians are available.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
+    # For AIMNet2, in addition to the default features, also Hessians are available.
+    DEFAULT_FEATURES = BaseCalc.DEFAULT_FEATURES | {Feature.HESSIAN}
 
     _calc: AIMNet2Calculator | None = None
     _setup_args: Aimnet2Settings | None = None

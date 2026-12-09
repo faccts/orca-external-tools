@@ -22,7 +22,7 @@ from math import isfinite, sqrt
 from pathlib import Path
 
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Feature
 from oet.core.misc import (
     check_path,
     nat_from_xyzfile,
@@ -31,8 +31,8 @@ from oet.core.misc import (
 
 
 class MopacCalc(BaseCalc):
-    # MOPAC supports Hessian calculations in addition to the default properties.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
+    # MOPAC supports Hessian calculations in addition to the default features.
+    DEFAULT_FEATURES = BaseCalc.DEFAULT_FEATURES | {Feature.HESSIAN}
 
     @property
     def PROGRAM_NAMES(self) -> list[str]:

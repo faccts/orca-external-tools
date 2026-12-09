@@ -13,7 +13,7 @@ import numpy as np
 
 from oet import ASSETS_DIR
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
-from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
+from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Feature
 from oet.core.misc import xyzfile_to_at_coord
 
 try:
@@ -121,8 +121,8 @@ def _use_cache_dir(cache_dir: str) -> None:
 class MaceCalc(BaseCalc):
     # MACE calculator used for computations
     _calc: MACECalculator | None = None
-    # For MACE, in addition to the default properties, also Hessians are available.
-    DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
+    # For MACE, in addition to the default features, also Hessians are available.
+    DEFAULT_FEATURES = BaseCalc.DEFAULT_FEATURES | {Feature.HESSIAN}
 
     def set_calculator(
         self,
