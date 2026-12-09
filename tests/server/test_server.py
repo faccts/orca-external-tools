@@ -1,7 +1,10 @@
 import tempfile
 import unittest
 from argparse import Namespace
+from pathlib import Path
 
+from oet.core.base_calc import BaseCalc
+from oet.core.test_utilities import WATER, write_input_file, write_xyz_file
 from oet.server_client.server import (
     CalculatorRuntimeException,
     _run_calc_in_process,
@@ -9,8 +12,11 @@ from oet.server_client.server import (
 )
 
 
-class ExitingCalc:
+class ExitingCalc(BaseCalc):
     """Stand-in for a calculator that calls sys.exit() on failure, as run_command does."""
+
+    def calc(self, calc_data, args_parsed, args_not_parsed):
+        raise NotImplementedError
 
     def run(self, **kwargs):
         print("calculation failed")
@@ -28,8 +34,19 @@ class ServerTests(unittest.TestCase):
     def test_worker_turns_sys_exit_into_error(self):
         # This module is the calculator module, so that no backend is needed
         run_kwargs = {"args_parsed": Namespace(), "args_not_parsed": []}
-        with self.assertRaises(CalculatorRuntimeException) as cm:
-            _run_calc_in_process(__name__, "ExitingCalc", run_kwargs, max_memory_per_thread=10**6)
+        with tempfile.TemporaryDirectory() as directory:
+            xyz_file = Path(directory) / "H2O.xyz"
+            input_file = Path(directory) / "H2O.extinp.tmp"
+            write_xyz_file(xyz_file, WATER)
+            write_input_file(input_file, xyz_file, 0, 1, 1, 0)
+            with self.assertRaises(CalculatorRuntimeException) as cm:
+                _run_calc_in_process(
+                    __name__,
+                    "ExitingCalc",
+                    run_kwargs,
+                    max_memory_per_thread=10**6,
+                    inputfile_path=input_file,
+                )
         self.assertIn("calculation failed", cm.exception.stdout)
 
     def test_calculate_answers_on_sys_exit(self):
