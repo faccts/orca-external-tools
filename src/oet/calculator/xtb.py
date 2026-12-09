@@ -20,6 +20,7 @@ from oet.core.misc import (
     check_path,
     mult_to_nue,
     nat_from_xyzfile,
+    read_point_charges,
     run_command,
 )
 
@@ -185,7 +186,7 @@ class XtbCalc(BaseCalc):
 
     def prepare_pointcharge_file(self, calc_data: CalculationData) -> Path:
         """
-        Write the point charge file for xtb.
+        Write the point charge file for xtb from ORCA's point charge file.
         Each row has the format:
         charge, x, y, z, chemical_hardness
         The 5th chemical_hardness column is specific to xtb. If ORCA provided no hardness for a point
@@ -208,16 +209,16 @@ class XtbCalc(BaseCalc):
         """
         if not calc_data.pointcharges:
             raise RuntimeError("Point charge file is None.")
-        point_charges = calc_data.pointcharges
+        point_charges = read_point_charges(calc_data.pointcharges)
         output_file = calc_data.basename + ".xtb.pc"
         with open(output_file, "w", encoding="utf-8") as file:
             # Write the number of point charges
             file.write(f"{len(point_charges)}\n")
 
             # Write each charge and its coordinates
-            for q, (x, y, z), hardness in point_charges:
-                hardness_to_write = hardness if hardness is not None else _POINTCHARGE_HARDNESS
-                file.write(f"{q:.10f} {x:.10f} {y:.10f} {z:.10f} {hardness_to_write}\n")
+            for pc in point_charges:
+                hardness = pc.hardness if pc.hardness is not None else _POINTCHARGE_HARDNESS
+                file.write(f"{pc.charge:.10f} {pc.x:.10f} {pc.y:.10f} {pc.z:.10f} {hardness}\n")
         return Path(output_file).resolve()
 
     def write_embedding_input(self, calc_data: CalculationData, pcfile: Path) -> Path:

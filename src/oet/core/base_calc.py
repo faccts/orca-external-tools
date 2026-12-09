@@ -32,7 +32,6 @@ from oet.core.misc import (
     nat_from_xyzfile,
     print_filecontent,
     read_input,
-    read_point_charges_from_file,
     search_path,
     write_hess_output,
     write_output,
@@ -160,6 +159,8 @@ class CalculationData:
         # Set up tmp dir and copy files
         # -----------------------------
         files_to_copy = [self._orig_xyzfile]
+        if self._orig_pointcharges:
+            files_to_copy.append(self._orig_pointcharges)
         # Make tmp directory so that every calculation is performed in its own directory
         copied_files = copy_files_to_tmpdir(
             files_to_copy=files_to_copy,
@@ -167,13 +168,9 @@ class CalculationData:
         )
         # Structure file in tmp directory (should be used for calculation)
         self.xyzfile: Path = copied_files[0]
-        # Point charges read from ORCA if available
-        # Format of each charge is: q, (x, y, z), optional_chemical_hardness
-        self.pointcharges: list[tuple[float, tuple[float, float, float], float | None]] | None = (
-            read_point_charges_from_file(self._orig_pointcharges)
-            if self._orig_pointcharges
-            else None
-        )
+        # Point charge file in tmp directory (should be used for calculation).
+        # Calculators that need the charges read it with misc.read_point_charges.
+        self.pointcharges: Path | None = copied_files[1] if self._orig_pointcharges else None
 
     def remove_tmp(self) -> None:
         """

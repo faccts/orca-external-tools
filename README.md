@@ -123,11 +123,12 @@ comment line
 The optional point charge file has the format:
 ```
 <NPointCharges>
-<Q> <X> <Y> <Z>
+<Q> <X> <Y> <Z> [<H>]
 ...
 ```
 where `<Q>` is the charge value (float) in atomic units
 and `<X>`, `<Y>`, and `<Z>` are the Cartesian coordinates in Angstrom.
+The optional 5th column `<H>` is a chemical hardness, which ORCA writes e.g. in its XTB/QM2 ONIOM scheme.
 If applicable, point charges must be included in the energy and gradient calculations performed by the interfaced method.
 For gradient calculations, the interface must also provide the point charge gradients.
 See below for details.

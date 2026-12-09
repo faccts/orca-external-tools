@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from shutil import which
 
@@ -729,59 +730,76 @@ def get_nns(
     return nns
 
 
-def read_point_charges_from_file(
-    filename: str | Path,
-) -> list[tuple[float, tuple[float, float, float], float | None]]:
+@dataclass(frozen=True, slots=True)
+class PointCharge:
     """
-    Read a point charge file with the format:
+    One point charge from ORCA's point charge file.
+
+    Attributes
+    ----------
+    charge: float
+        Charge in atomic units
+    x, y, z: float
+        Cartesian coordinates in Angstrom
+    hardness: float | None, default: None
+        Optional 5th column, the chemical hardness, that ORCA writes e.g. in its XTB/QM2 ONIOM scheme.
+        None if the file has only four columns.
+    """
+
+    charge: float
+    x: float
+    y: float
+    z: float
+    hardness: float | None = None
+
+
+def read_point_charges(filename: str | Path) -> list[PointCharge]:
+    """
+    Read a point charge file. The file has the format:
 
         N
-        Q X Y Z
-        Q X Y Z
+        Q X Y Z [H]
+        Q X Y Z [H]
         ...
 
-    where N is the number of point charges, Q the point charge, and X, Y, and Z the coordinates.
-    An optional, 5th column containing floats is also read.
-    In case of xtb, an arbitrarily high chemical hardness is passed to suppress
-    Coulomb damping of point charges, similar to the approach used in
-    ORCA's XTB/QM2 ONIOM scheme.
+    where N is the number of point charges, Q the charge, X, Y and Z the coordinates (Angstrom)
+    and H an optional chemical hardness.
 
     Parameters
     ----------
     filename: str | Path
-        Path to the input file.
+        Path to the point charge file.
 
     Returns
     -------
-    list[tuple[float, tuple[float, float, float], float | None]]
-        A list of tuples: Q, (X, Y, Z), optional additional value from ORCA, e.g., chemical hardness.
+    list[PointCharge]
+        All point charges in the order of the file.
 
-    Raises:
-        ValueError: If the file format is invalid.
+    Raises
+    ------
+    ValueError: If the file format is invalid.
     """
-
-    point_charges: list[tuple[float, tuple[float, float, float], float | None]] = []
+    point_charges: list[PointCharge] = []
 
     with open(filename) as file:
         # Read the number of entries
         n = int(file.readline().strip())
 
         for i in range(n):
-            # Read and convert the floating-point values
-            values = [float(value) for value in file.readline().split()]
+            line = file.readline()
+            if not line:
+                raise ValueError(
+                    f"Point charge file {filename} ends after {i} of {n} point charges"
+                )
+            values = [float(value) for value in line.split()]
 
             if len(values) not in (4, 5):
                 raise ValueError(
                     f"Invalid number of values on line {i + 2}: expected 4 or 5, got {len(values)}"
                 )
 
-            # Extract the charge and coordinates
             q, x, y, z = values[:4]
-
-            # Read the optional fifth value
-            v = values[4] if len(values) == 5 else None
-
-            # Store the point charge, coordinates, and optional value
-            point_charges.append((q, (x, y, z), v))
+            hardness = values[4] if len(values) == 5 else None
+            point_charges.append(PointCharge(charge=q, x=x, y=y, z=z, hardness=hardness))
 
     return point_charges

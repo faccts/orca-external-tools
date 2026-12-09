@@ -30,6 +30,8 @@ class Feature(StrEnum):
     Inputs the calculator accepts:
     POINT_CHARGES:
         Point charges from ORCA (not supported by default).
+        CalculationData.pointcharges holds the path to the point charge file;
+        read it with oet.core.misc.read_point_charges.
         If supported, the calculator must include the point charges in the energy and gradient
         and, if a gradient is requested, return the gradient on the point charges as
         CalculationResult.pcgrad, so that both .engrad and .pcgrad files can be written correctly.
