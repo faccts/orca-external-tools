@@ -175,7 +175,7 @@ def _run_calc_in_process(
     # Also add input dependent calculator settings
     mod = importlib.import_module(calc_module)
     cls = getattr(mod, calc_class)
-    calc_data = CalculationData(inputfile_path, None)
+    calc_data = CalculationData(inputfile_path, None, needs_tmpdir=cls.needs_tmpdir)
     settings = cls.process_input_keywords(
         args_parsed=run_kwargs["args_parsed"], calc_data=calc_data
     )

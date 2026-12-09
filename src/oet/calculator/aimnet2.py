@@ -25,6 +25,7 @@ from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
 from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
 from oet.core.misc import (
     resolve_model_file,
+    symbol_to_z,
     xyzfile_to_at_coord,
 )
 
@@ -45,132 +46,6 @@ except ImportError as e:
 
 
 DEFAULT_MODEL_PATH = ASSETS_DIR / "aimnet2"
-
-# Periodic table for symbol→Z conversion.
-# Per-model element rejection is delegated to AIMNet2Calculator.eval()
-# against model.metadata["implemented_species"].
-_PERIODIC_TABLE: tuple[str, ...] = (
-    "H",
-    "He",
-    "Li",
-    "Be",
-    "B",
-    "C",
-    "N",
-    "O",
-    "F",
-    "Ne",
-    "Na",
-    "Mg",
-    "Al",
-    "Si",
-    "P",
-    "S",
-    "Cl",
-    "Ar",
-    "K",
-    "Ca",
-    "Sc",
-    "Ti",
-    "V",
-    "Cr",
-    "Mn",
-    "Fe",
-    "Co",
-    "Ni",
-    "Cu",
-    "Zn",
-    "Ga",
-    "Ge",
-    "As",
-    "Se",
-    "Br",
-    "Kr",
-    "Rb",
-    "Sr",
-    "Y",
-    "Zr",
-    "Nb",
-    "Mo",
-    "Tc",
-    "Ru",
-    "Rh",
-    "Pd",
-    "Ag",
-    "Cd",
-    "In",
-    "Sn",
-    "Sb",
-    "Te",
-    "I",
-    "Xe",
-    "Cs",
-    "Ba",
-    "La",
-    "Ce",
-    "Pr",
-    "Nd",
-    "Pm",
-    "Sm",
-    "Eu",
-    "Gd",
-    "Tb",
-    "Dy",
-    "Ho",
-    "Er",
-    "Tm",
-    "Yb",
-    "Lu",
-    "Hf",
-    "Ta",
-    "W",
-    "Re",
-    "Os",
-    "Ir",
-    "Pt",
-    "Au",
-    "Hg",
-    "Tl",
-    "Pb",
-    "Bi",
-    "Po",
-    "At",
-    "Rn",
-    "Fr",
-    "Ra",
-    "Ac",
-    "Th",
-    "Pa",
-    "U",
-    "Np",
-    "Pu",
-    "Am",
-    "Cm",
-    "Bk",
-    "Cf",
-    "Es",
-    "Fm",
-    "Md",
-    "No",
-    "Lr",
-    "Rf",
-    "Db",
-    "Sg",
-    "Bh",
-    "Hs",
-    "Mt",
-    "Ds",
-    "Rg",
-    "Cn",
-    "Nh",
-    "Fl",
-    "Mc",
-    "Lv",
-    "Ts",
-    "Og",
-)
-assert len(_PERIODIC_TABLE) == 118, f"expected 118 elements, got {len(_PERIODIC_TABLE)}"
-_SYMBOL_TO_Z: dict[str, int] = {sym: i + 1 for i, sym in enumerate(_PERIODIC_TABLE)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -727,10 +602,7 @@ class Aimnet2Calc(BaseCalc):
         and may produce undefined output for unsupported elements; OET
         relies on the upstream check and does not second-guess.
         """
-        try:
-            return _SYMBOL_TO_Z[symbol.title()]
-        except KeyError:
-            raise ValueError(f"Unknown element symbol: {symbol}")
+        return symbol_to_z(symbol)
 
     def serialize_input(
         self,

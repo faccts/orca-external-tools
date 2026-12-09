@@ -56,6 +56,7 @@ oet_mace = "oet.calculator.mace:main"
 oet_mlatom = "oet.calculator.mlatom:main"
 oet_mopac = "oet.calculator.mopac:main"
 oet_tblite = "oet.calculator.tblite:main"
+oet_tblite_api = "oet.calculator.tblite_api:main"
 oet_uma = "oet.calculator.uma:main"
 oet_xtb = "oet.calculator.xtb:main"
 oet_client = "oet.server_client.client:client"
@@ -67,6 +68,10 @@ oet = "oet.scripts.oet:main"
 # $$$$$$$$$$$$$$$$$$$$$$$$$$$$
 
 [project.optional-dependencies]
+tblite_api = [
+    "tblite>=0.8.0",
+]
+
 aimnet2 = [
     "aimnet>=0.2,<0.3",
 ]
@@ -121,8 +126,9 @@ files = [
 ]
 plugins = ['pydantic.mypy']
 
+# tblite ships no type stubs.
 [[tool.mypy.overrides]]
-module = ["oet._version"]
+module = ["tblite", "tblite.*", "oet._version"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -164,7 +170,7 @@ markers = [
 skip = '*.pyc,*.densities*,*.gbw,./build/,./_venv'
 # Whitelist chemical element symbols that codespell mistakes for typos.
 # Te = tellurium (Z=52), Nd = neodymium (Z=60) — both appear in
-# src/oet/calculator/aimnet2.py's _PERIODIC_TABLE.
+# src/oet/core/misc.py's PERIODIC_TABLE.
 ignore-words-list = "te,nd"
 count = true
 summary = true

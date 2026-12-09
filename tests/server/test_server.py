@@ -15,6 +15,9 @@ from oet.server_client.server import (
 class ExitingCalc(BaseCalc):
     """Stand-in for a calculator that calls sys.exit() on failure, as run_command does."""
 
+    # The server reads the input itself; no scratch dir to clean up afterwards
+    needs_tmpdir = False
+
     def calc(self, calc_data, args_parsed, args_not_parsed):
         raise NotImplementedError
 

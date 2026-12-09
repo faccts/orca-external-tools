@@ -87,6 +87,12 @@ flags, GPU server deployment notes, and complete ORCA-input examples.
 and performance flags specific to MACE. See
 [`readmes/mace.md`](readmes/mace.md) for further details.
 
+### tblite Python API
+
+`oet_server tblite_api` runs tblite in the server process, without one
+executable start for each gradient. See
+[`readmes/tblite_api.md`](readmes/tblite_api.md) for flags and thread settings.
+
 ## Interface
 
 All scripts must be executable as:
