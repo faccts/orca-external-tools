@@ -465,6 +465,35 @@ def validate_existing_installation(
     return venv_dir, bin_dir
 
 
+def ensure_pytest(venv_dir: Path) -> None:
+    """
+    Make sure pytest is available in an existing virtual environment.
+    pytest is not a runtime dependency of OET, so an installation made
+    without the `test` extra cannot run the tests.
+
+    Parameters
+    ----------
+    venv_dir: Path
+        The virtual environment to check.
+
+    Raises
+    ------
+    RuntimeError
+        If pytest cannot be imported in the virtual environment.
+    """
+    python = get_python_interpreter(venv_dir)
+    has_pytest = subprocess.run(
+        [str(python), "-c", "import pytest"],
+        capture_output=True,
+    ).returncode == 0
+    if not has_pytest:
+        raise RuntimeError(
+            f"pytest is not installed in {venv_dir}. Reinstall OET with the "
+            "'test' extra (e.g. 'python install.py ... -e test') or install "
+            f"it to the virtual environment with '{python} -m pip install pytest'."
+        )
+
+
 def install_environment(
     environment: str,
     *,
@@ -799,6 +828,15 @@ def main() -> int:
     else:
         # If no external venv can be found, get the current python interpreter for installation.
         installer_python = resolve_python(args.python)
+
+    # Existing installations may lack pytest. Check every venv needed by
+    # the requested targets before running anything.
+    if external_installations is not None:
+        for venv_dir in {
+            get_external_venv(target, external_installations)
+            for target in targets
+        }:
+            ensure_pytest(venv_dir)
 
     # Print a summary of what will be used
     print()

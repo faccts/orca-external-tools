@@ -32,16 +32,15 @@ try:
     from aimnet.calculators import AIMNet2Calculator
     from aimnet.calculators.model_registry import get_model_path, load_model_registry
 except ImportError as err:
-    print(
-        f"[MISSING] Required module aimnet not found: {err}.\n"
-        "Please install the packages in the virtual environment.\n"
-    )
-    sys.exit(1)
+    raise ImportError(
+        f"Required module aimnet not found: {err}.\n"
+        "Please install the AIMNet2 dependencies into the virtual environment "
+        'of this script, e.g. with: pip install "oet[aimnet2]"'
+    ) from err
 try:
     import torch
 except ImportError as e:
-    print("[MISSING] torch not found:", e)
-    sys.exit(1)
+    raise ImportError(f"torch not found: {e}") from e
 
 
 DEFAULT_MODEL_PATH = ASSETS_DIR / "aimnet2"

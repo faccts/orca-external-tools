@@ -24,5 +24,5 @@ Wrapper around MACE calculators to use ORCA's `otool_external` interface.
 
 ## Model files
 
-Downloaded model files are stored in `oet/assets/mace` inside the installation, or in the directory given with `-c, --cachedir`.
+Downloaded model files are stored in `oet/assets/mace` inside the installation (or `$OET_ASSETS_DIR/mace` if that environment variable is set), or in the directory given with `-c, --cachedir`.
 To download a model before running calculations, e.g. on a cluster node with internet access, use `oet_mace --download-only` with the same suite, model and cache directory, e.g. `oet_mace --download-only -s mp -m medium`.

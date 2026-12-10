@@ -14,7 +14,6 @@ main: function
 
 import os
 import shutil
-import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
@@ -142,9 +141,7 @@ class GxtbCalc(BaseCalc):
             print(f"Taking {filename} from cwd {cwd}.")
             return param_file
         # If nothing was found, terminate
-        print(f"No {filename} found. Terminating")
-        print("Please install gxtb correctly from GitHub.")
-        sys.exit(1)
+        raise FileNotFoundError(f"No {filename} found. Please install gxtb correctly from GitHub.")
 
     def run_gxtb(
         self,
@@ -240,15 +237,13 @@ class GxtbCalc(BaseCalc):
                     elif "$end" in line:
                         break
                 if natoms_read != natoms:
-                    print(
+                    raise RuntimeError(
                         f"Number of atoms read: {natoms_read} does not match the expected: {natoms}"
                     )
-                    sys.exit(1)
                 if len(gradient) != 3 * natoms:
-                    print(
+                    raise RuntimeError(
                         f"Number of gradient entries: {len(gradient)} does not match 3x number of atoms: {natoms}"
                     )
-                    sys.exit(1)
 
         return energy, gradient
 

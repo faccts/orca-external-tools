@@ -27,6 +27,15 @@ be careful to provide different script paths to avoid overwriting.
 
 The minimum Python version is currently 3.11.
 
+### Model files
+Backends that need model files (e.g. AIMNet2, MACE, UMA) download them on first use
+into `oet/assets/` inside the installation.
+They are kept when OET is upgraded or uninstalled.
+If the installation directory is not writable (e.g. a shared installation),
+or the models should be stored elsewhere, set the environment variable `OET_ASSETS_DIR`
+to another directory.
+Each backend's own option for the model or cache directory still takes precedence.
+
 ### Testing
 To test your installation, you can use the provided `run_tests.py` script.
 It takes over the execution of tests located in the `tests` directory.
@@ -39,6 +48,15 @@ python run_tests.py <name_of_the_test> --bin-dir <name_of_the_bin_dir>
 where `--bin-dir` is used to define the directories with the `oet_` scripts. 
 If `--bin-dir` is not used, the script will install OET with the required extras.
 It is also possible to run multiple tests by adding multiple `<name_of_the_test>`.
+
+The tests require `pytest`, which is not installed by default.
+When testing an existing installation via `--bin-dir`, that installation must
+have been created with the `test` extra, e.g.:
+
+```
+python install.py -e test
+python install.py -e uma test
+```
 
 ## Usage
 

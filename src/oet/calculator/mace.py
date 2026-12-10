@@ -3,13 +3,10 @@
 MACE wrapper for ORCA's ExtTool interface.
 """
 
-import sys
 import warnings
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass
 from pathlib import Path
-
-import numpy as np
 
 from oet import ASSETS_DIR
 from oet.core.base_calc import BaseCalc, CalculationData, CalculationResult
@@ -17,6 +14,8 @@ from oet.core.definitions import ENERGY_CONVERSION, LENGTH_CONVERSION, Property
 from oet.core.misc import xyzfile_to_at_coord
 
 try:
+    import numpy as np
+
     with warnings.catch_warnings():
         # Catch the warning that the `weights_only` bool is not set during `torch.load`. This will not affect the calculation.
         warnings.filterwarnings(
@@ -28,25 +27,21 @@ try:
         from mace.calculators.foundations_models import mace_mp, mace_omol
         from mace.calculators.mace import MACECalculator
 except ImportError as e:
-    print(
-        f"[MISSING] Required module mace not found: {e}.\n"
-        "Please install the packages in the virtual environment.\n"
-        "Therefore, activate the venv, got to the orca-external-tools "
-        "main directory and use pip install -r ./requirements/mace.txt"
-    )
-    sys.exit(1)
+    raise ImportError(
+        f"Required module mace not found: {e}.\n"
+        "Please install the MACE dependencies into the virtual environment "
+        'of this script, e.g. with: pip install "oet[mace]"'
+    ) from e
 
 try:
     import torch
 except ImportError as e:
-    print("[MISSING] torch not found:", e)
-    sys.exit(1)
+    raise ImportError(f"torch not found: {e}") from e
 
 try:
     from ase import Atoms
 except ImportError as e:
-    print("[MISSING] ase not found:", e)
-    sys.exit(1)
+    raise ImportError(f"ase not found: {e}") from e
 
 # Directory for downloaded MACE model files, instead of the MACE default ~/.cache/mace
 DEFAULT_CACHE_DIR = ASSETS_DIR / "mace"

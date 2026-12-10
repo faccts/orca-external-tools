@@ -212,6 +212,7 @@ def parse_args():
     parser.add_argument(
         "--extra",
         "-e",
+        action="extend",
         nargs="+",
         choices=EXTRAS,
         default=[],
