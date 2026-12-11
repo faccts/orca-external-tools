@@ -13,7 +13,6 @@ main: function
 """
 
 import os
-import sys
 import warnings
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass
@@ -38,27 +37,23 @@ try:
         )
         from huggingface_hub import hf_hub_download
 except ImportError as e:
-    print(
-        f"[MISSING] Required module fairchem-core not found: {e}.\n"
-        "Please install the packages in the virtual environment.\n"
-        "Therefore, activate the venv, got to the orca-external-tools "
-        "main directory and use pip install -r ./requirements/uma.txt\n"
+    raise ImportError(
+        f"Required module fairchem-core not found: {e}.\n"
+        "Please install the UMA dependencies into the virtual environment "
+        'of this script, e.g. with: pip install "oet[uma]"\n'
         "Also, make sure you are logged in with your Hugging Face account:\n"
         "https://fair-chem.github.io/core/install.html#access-to-gated-models-on-huggingface"
-    )
-    sys.exit(1)
+    ) from e
 
 try:
     import torch
 except ImportError as e:
-    print("[MISSING] torch not found:", e)
-    sys.exit(1)
+    raise ImportError(f"torch not found: {e}") from e
 
 try:
     from ase import Atoms
 except ImportError as e:
-    print("[MISSING] ase not found:", e)
-    sys.exit(1)
+    raise ImportError(f"ase not found: {e}") from e
 
 
 # Override the default fairchem `CACHE_DIR`, unless the environment variable is set

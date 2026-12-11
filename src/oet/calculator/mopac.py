@@ -15,7 +15,6 @@ main: function
 """
 
 import re
-import sys
 from argparse import ArgumentParser, Namespace
 from collections.abc import Sequence
 from math import isfinite, sqrt
@@ -205,8 +204,7 @@ class MopacCalc(BaseCalc):
             )
 
         if energy is None:
-            print("Could not find energy in MOPAC output.")
-            sys.exit(1)
+            raise RuntimeError("Could not find energy in MOPAC output.")
 
         return energy, gradient
 
@@ -276,8 +274,7 @@ class MopacCalc(BaseCalc):
                     header_idx = i + 1  # Data is expected to start on the next line.
                     break
             if header_idx is None:
-                print("Could not find gradient header in MOPAC output.")
-                sys.exit(1)
+                raise RuntimeError("Could not find gradient header in MOPAC output.")
 
             # Process the gradient table: each line should correspond to one gradient component.
             for line in lines[header_idx:]:
@@ -304,10 +301,9 @@ class MopacCalc(BaseCalc):
                     break
 
             if len(gradient) != 3 * natoms:
-                print(
+                raise RuntimeError(
                     f"Gradient entries ({len(gradient)}) do not match expected 3x number of atoms ({3 * natoms})."
                 )
-                sys.exit(1)
 
         return energy, gradient
 
