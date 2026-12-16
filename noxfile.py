@@ -1,4 +1,6 @@
 import os
+import re
+from glob import glob
 
 # > External packages
 import nox
@@ -80,6 +82,24 @@ def format_code(session):
     # Installs the project + the "lint" extra into this nox venv using pip
     session.install(".[lint]")
     session.run("ruff", "format", "--exclude", ASSETS_DIR)
+
+
+# ////////////////////////////////////////////////////
+# ///     DOCSTRINGS: pydoclint and numpydoc       ///
+# ////////////////////////////////////////////////////
+@nox.session(tags=["static_check"])
+def docstrings(session):
+    session.install(".[docstrings]")
+    exclude = rf"{ASSETS_DIR}|_version\.py"
+    # Compare the docstrings with the signatures
+    # Pydoclint prints every checked file by default, so use --quiet to only show violations
+    session.run("pydoclint", "--quiet", "--exclude", exclude, "src/oet")
+    # Check the numpydoc format. Numpydoc only accepts files and has no --exclude option.
+    # The __init__.py files have no docstrings.
+    # Glob returns backslashes on Windows, but the patterns use forward slashes
+    files = [file.replace(os.sep, "/") for file in glob("src/oet/**/*.py", recursive=True)]
+    files = [file for file in files if not re.search(rf"{exclude}|__init__\.py", file)]
+    session.run("numpydoc", "lint", *files)
 
 
 # ////////////////////////////////////////////////////

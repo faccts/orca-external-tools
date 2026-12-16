@@ -51,7 +51,7 @@ class TbliteCalc(BaseCalc):
     @classmethod
     def process_input_keywords(
         cls, args_parsed: Namespace, calc_data: CalculationData
-    ) -> tuple[str | None]:
+    ) -> tuple[str | None,]:
         """
         Extract and sanitize the calculation settings from the input Namespace.
 

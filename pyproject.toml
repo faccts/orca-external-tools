@@ -104,6 +104,10 @@ type-check = [
 spell-check = [
     "codespell>=2.4.1",
 ]
+docstrings = [
+    "numpydoc>=1.11.0",
+    "pydoclint>=0.12.0",
+]
 dead-code = [
     "vulture>=2.14",
 ]
@@ -144,6 +148,32 @@ line-length = 100
 [tool.ruff.lint]
 ignore = [
     "BLE001" # Allow to catch blind exceptions.
+]
+
+
+# ////  PYDOCLINT  ////
+# Compares docstrings with the signatures
+[tool.pydoclint]
+# Allow docstrings for both the class and its __init__
+allow-init-docstring = true
+# Require the defaults in the docstring, as `name : type, default=value`, to match the signature
+check-arg-defaults = true
+# Don't require class attributes to be documented in the class docstring
+check-class-attributes = false
+# Also check docstrings that only have a summary, e.g. for missing parameters
+skip-checking-short-docstrings = false
+
+
+# ////  NUMPYDOC  ////
+# Only checks what pydoclint does not cover
+[tool.numpydoc_validation]
+checks = [
+    "GL08", # Missing docstring
+    "PR10", # Missing space before the colon in `name : type`
+    # Start with a capital letter:
+    "SS02", # Summary
+    "PR08", # Parameter description
+    "RT04", # Return value description
 ]
 
 
