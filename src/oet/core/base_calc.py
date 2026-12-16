@@ -356,7 +356,7 @@ class BaseCalc(ABC):
             ################################
             # Sanity checks of the results #
             ################################
-            # > Dimension
+            # Dimension
             ndim = 3 * calc_data.natoms
             if calc_data.dograd and len(result.gradient) != ndim:
                 raise RuntimeError(

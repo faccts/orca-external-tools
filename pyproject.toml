@@ -42,7 +42,7 @@ build-backend = "setuptools.build_meta"
 # dynamic versioning
 [tool.setuptools_scm]
 
-# > Wheel target
+# Wheel target
 [tool.hatch.build.targets.wheel]
 packages = ["src/oet"]
 
@@ -142,7 +142,7 @@ include = [
     "src/**/*.py",
     "tests/**/*.py"
 ]
-# > Default max line-length: 100 chars
+# Default max line-length: 100 chars
 line-length = 100
 
 [tool.ruff.lint]

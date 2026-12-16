@@ -2,32 +2,32 @@ import os
 import re
 from glob import glob
 
-# > External packages
+# External packages
 import nox
 
-# > Ignore certain dirs
+# Ignore certain dirs
 ASSETS_DIR = "src/oet/assets"
 
-# > Making sure Nox session only see their packages and not any globally installed packages.
+# Making sure Nox session only see their packages and not any globally installed packages.
 os.environ.pop("PYTHONPATH", None)
-# > Hiding any virtual environments from outside.
+# Hiding any virtual environments from outside.
 os.environ.pop("VIRTUAL_ENV", None)
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 #                                               GLOBAL NOX OPTIONS
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-# > Stop after first session that fails.
-# > Can be turned off with '--no-stop-on-first-error'
+# Stop after first session that fails.
+# Can be turned off with '--no-stop-on-first-error'
 nox.options.stop_on_first_error = True
-# > NOX can detect if a binary is called from outside the currently running session.
-# > Make sure we use that the binary from the session specific virtual environment.
+# NOX can detect if a binary is called from outside the currently running session.
+# Make sure we use that the binary from the session specific virtual environment.
 nox.options.error_on_external_run = True
-# > Mark sessions as failed if NOX cannot find the desired Python interpreter.
-# > By default, NOX just skips these sessions.
+# Mark sessions as failed if NOX cannot find the desired Python interpreter.
+# By default, NOX just skips these sessions.
 nox.options.error_on_missing_interpreters = True
-# > Always start from a clean environment.
+# Reuse existing environments to save time.
 nox.options.reuse_existing_virtualenvs = True
-# > Using "venv" as default backend
+# Using "venv" as default backend
 nox.options.default_venv_backend = "venv"
 
 
@@ -51,7 +51,7 @@ def type_check(session):
 @nox.session(tags=["style", "fix", "static_check"])
 def remove_unused_imports(session):
     session.install(".[lint]")
-    # > Sorting imports with ruff instead of isort
+    # Remove unused imports with ruff
     session.run("ruff", "check", "--fix", "--select", "F401", "--exclude", ASSETS_DIR)
 
 
@@ -61,7 +61,7 @@ def remove_unused_imports(session):
 @nox.session(tags=["style", "fix", "static_check"])
 def sort_imports(session):
     session.install(".[lint]")
-    # > Sorting imports with ruff instead of isort
+    # Sorting imports with ruff instead of isort
     session.run("ruff", "check", "--fix", "--select", "I", "--exclude", ASSETS_DIR)
 
 

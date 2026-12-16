@@ -244,8 +244,8 @@ class MopacCalc(BaseCalc):
         """
         energy = None
         gradient: list[float] = []
-        # > Depending on whether a Hessian calculation was done, the output parsing varies.
-        # > Gradient calculations can have multiple "HEAT OF FORMATION" lines.
+        # Depending on whether a Hessian calculation was done, the output parsing varies.
+        # Gradient calculations can have multiple "HEAT OF FORMATION" lines.
         energy_line = "HEAT OF FORMATION" if calc_data.dohess else "FINAL HEAT OF FORMATION"
         with filename.open() as f:
             for line in f:
