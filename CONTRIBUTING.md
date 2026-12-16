@@ -14,7 +14,7 @@ Before opening a bug report:
 
 1. Check if the issue has already been reported.
 2. Check whether it still occurs or has already been fixed.  
-   You might try reproducing it using the latest version from the `master` branch.
+   You might try reproducing it using the latest version from the `main` branch.
 3. (Optional) Isolate the problem and create a minimal test case to demonstrate the issue.
 
 Please try to be as detailed as possible in your report, and  
@@ -58,16 +58,16 @@ It is configured via a central configuration file `noxfile.py`.
 We use Nox not just for testing but also to drive all our tools that we use to ensure code quality and safety.
 
 Before using `Nox`, please install the `oet` with some additional dependencies.
-Therefore, use the `install.py` script and add the `--dev` argument.
+Therefore, use the `install.py` script and add the `--dev` and `--editable` arguments.
 
 ```
-python install.py --dev
+python install.py --dev --editable
 ```
 
 This will create a new virtual environment (venv) with a matching Python version.
 The path to the virtual environment and to the script directory can be adjusted as described in the `README.md` file.
 
-To execute Nox navigate to the project's root directory and use the following command:
+To execute Nox, activate the virtual environment, navigate to the project's root directory and use the following command:
 
 ```
 nox <additional nox arguments>
@@ -89,6 +89,17 @@ The following sessions are included in the `oet` defaults:
 - Static Type Checking: mypy
 - Linting and formatting: Ruff
 - Spell Checking: Codespell
+- Dead Code: Vulture
+
+### Running the tests
+
+Nox does not run the calculators. Please also run the tests of every calculator you changed, e.g.:
+
+```
+python run_tests.py xtb
+```
+
+Programs like `xtb` must be installed and in your `PATH`.
 
 ### Code Guidelines
 

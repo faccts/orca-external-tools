@@ -4,6 +4,24 @@ This repository contains wrapper scripts compatible with the `otool_external` in
 The scripts call an external program, which computes the energy and gradient of a system, 
 then pass this information back to ORCA for use in optimization, NEB, GOAT, MD, etc.
 
+## Available calculators
+
+| Script | Method | Requires | Hessian | Options |
+|---|---|---|---|---|
+| `oet_aenet` | [aenet](http://ann.atomistic.net) | `predict.x` program and network files | No | `oet_aenet --help` |
+| `oet_aimnet2` | [AIMNet2](https://github.com/isayevlab/aimnetcentral) | `-e aimnet2` | Yes | `oet_aimnet2 --help` |
+| `oet_gxtb` | [g-xTB](https://github.com/grimme-lab/g-xTB) | `gxtb` program | No | `oet_gxtb --help` |
+| `oet_mace` | [MACE](https://github.com/ACEsuit/mace) | `-e mace` | Yes | `oet_mace --help` |
+| `oet_mlatom` | [MLatom](http://mlatom.com) | `-e mlatom` | No | `oet_mlatom --help` |
+| `oet_mopac` | [MOPAC](https://github.com/openmopac/mopac) | `mopac` program | Yes | `oet_mopac --help` |
+| `oet_tblite` | [tblite](https://github.com/tblite/tblite) | `tblite` program | No | `oet_tblite --help` |
+| `oet_uma` | [UMA](https://github.com/facebookresearch/fairchem) | `-e uma` | Yes | `oet_uma --help` |
+| `oet_xtb` | [xtb](https://github.com/grimme-lab/xtb) | `xtb` program | Yes | `oet_xtb --help` |
+
+All calculators provide energies and gradients.
+Programs must be installed separately and be in your `PATH`, or be given with the script's `--exe` option.
+Entries like `-e mace` are options of `install.py`, see below.
+
 ## Installation
 
 Use the `install.py` to install the scripts. 
@@ -14,9 +32,13 @@ The installation name and path of the virtual environment can be set upon instal
 python install.py --venv-dir <path/to/venv/dir/>
 ```
 
-If you want to use either AIMNet2 or UMA, you can add `-e aimnet2` or `-e uma` to additionally install the required dependencies. 
-As AIMNet2 and UMA require dependencies that are not compatible with each other, 
-we recommend creating separate installations for each by specifying different virtual environment and script directories.
+If you want to use AIMNet2, MACE, MLatom or UMA, add `-e aimnet2`, `-e mace`, `-e mlatom` or `-e uma` to additionally install the required dependencies. 
+As these dependencies may not be compatible with each other, 
+we recommend creating separate installations for each by specifying different virtual environment and script directories, e.g.:
+
+```
+python install.py -e uma --venv-dir .venv_uma --script-dir bin_uma
+```
 
 After installation, you should have a directory called `bin` (by default)
 which contains all wrapper scripts that are usable out of the box. 
@@ -58,8 +80,19 @@ or via the ORCA input:
 end
 ```
 
+For example, a geometry optimization with MOPAC:
+```
+! ExtOpt Opt PAL4
+%method
+  ProgExt "/full/path/to/bin/oet_mopac"
+  Ext_Params "--method PM7"
+end
+* xyzfile 0 1 molecule.xyz
+```
+The keyword `ExtOpt` can be combined with other tasks, e.g. `NEB-TS` or `GOAT`.
+
 ### Server
-For MLIPs like AIMNet2 and UMA, we recommend to use a server/client combination, 
+For MLIPs like AIMNet2, MACE and UMA, we recommend to use a server/client combination, 
 as the calculations will otherwise take significantly longer,
 due to heavy imports of dependencies like `torch`. 
 Therefore, start a calculation server with the `oet_server` script, e.g., `oet_server aimnet2`. 
@@ -71,9 +104,30 @@ If you want to keep multiple servers running for different types of calculations
 you have to specify different ports for the server and clients with the `-b <hostname>:<port>` keyword. 
 Provide the keyword to the client via the ORCA input line `Ext_Params "-b <hostname>:<port>"`.
 
+Options of the calculator, such as the model or device, also belong in `Ext_Params` of the client. 
+`oet_server` only accepts its own options and ignores others with a warning. 
+Note that `-m` of `oet_server` sets the memory per thread, not the model.
+
+`-n` is also the maximum number of parallel calculations. Each may load its own copy of the model, 
+so make sure that the GPU memory is sufficient.
+
+For example, start the server with 4 cores from the script directory or with its full path:
+```
+oet_server uma -n 4 -b 127.0.0.1:8888
+```
+and use it in ORCA:
+```
+! ExtOpt Opt PAL4
+%method
+  ProgExt "/full/path/to/bin_uma/oet_client"
+  Ext_Params "-b 127.0.0.1:8888 -m uma-s-1p2 -d cuda"
+end
+* xyzfile 0 1 molecule.xyz
+```
+
 ### AIMNet2 options
 
-`oet_aimnet2` and the `oet_server aimnet2` server expose model-selection
+`oet_aimnet2` and, when using `oet_server aimnet2`, the client accept model-selection
 and performance flags specific to AIMNet2. See
 [`readmes/aimnet2.md`](readmes/aimnet2.md) for the full reference: model
 families and when to use which, open-shell / biradical caveats,
@@ -83,9 +137,23 @@ flags, GPU server deployment notes, and complete ORCA-input examples.
 
 ### MACE options
 
-`oet_mace` and the `oet_server mace` server expose model-selection
+`oet_mace` and, when using `oet_server mace`, the client accept model-selection
 and performance flags specific to MACE. See
 [`readmes/mace.md`](readmes/mace.md) for further details.
+
+### UMA options
+
+`oet_uma` and, when using `oet_server uma`, the client accept the options described in
+[`readmes/uma.md`](readmes/uma.md), which also explains how to get access to the models.
+
+### Troubleshooting
+
+- **The external program is not found:** add it to your `PATH` or give its full path with `--exe` in `Ext_Params`.
+- **`does not support Hessian calculations`:** choose a calculator with Hessian support from the table above.
+- **`Connection error` from `oet_client`:** check that the server is running and that both use the same `-b <hostname>:<port>`.
+- **`Requested N cores but only M total available`:** start the server with at least as many cores (`-n`) as ORCA requests. The default is 1.
+- **UMA model files cannot be downloaded:** you need access on Hugging Face, see [`readmes/uma.md`](readmes/uma.md).
+- **Compute nodes have no internet access:** download the model files beforehand with `--download-only`, available for `oet_aimnet2`, `oet_mace` and `oet_uma`. For `oet_uma`, also add `--offline` to the calculation to prevent any download attempt.
 
 ## Interface
 
