@@ -88,6 +88,8 @@ class UmaSettings:
 
 
 class UmaCalc(BaseCalc):
+    """ORCA ExtTool backend for UMA."""
+
     # Fairchem calculator used to compute energy and grad
     _calc: FAIRChemCalculator | None = None
 
@@ -114,9 +116,9 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        settings: UmaSettings
+        settings : UmaSettings
             The settings for setting up the calculator.
-        force: bool, default: False
+        force : bool, default=False
             Force reinitialization of the calculator.
 
         """
@@ -158,6 +160,11 @@ class UmaCalc(BaseCalc):
     def get_calculator(self) -> FAIRChemCalculator:
         """
         Returns UMA calculator
+
+        Returns
+        -------
+        FAIRChemCalculator
+            The current UMA calculator.
         """
         return self._calc
 
@@ -167,9 +174,9 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        basemodel: str
+        basemodel : str
             UMA basemodel
-        cache_dir: str
+        cache_dir : str
             Cache directory
 
         Returns
@@ -216,7 +223,7 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument(
@@ -301,7 +308,7 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        input_args: list [str]
+        input_args : list[str] | None, default=None
             The input arguments.
 
         Returns
@@ -354,9 +361,9 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -412,13 +419,18 @@ class UmaCalc(BaseCalc):
             List of element symbols (e.g., ["O", "H", "H"])
         coordinates : list[tuple[float, float, float]]
             List of (x, y, z) coordinates
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
 
         Returns
         -------
         CalculationResult
             The calculation results.
+
+        Raises
+        ------
+        RuntimeError
+            If the calculator is not initialized.
         """
         if not self._calc:
             raise RuntimeError("Calculator could not be initialized.")
@@ -472,11 +484,11 @@ class UmaCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: dict[str, Any]
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns

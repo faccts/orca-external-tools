@@ -30,6 +30,8 @@ TAG_HEADER = re.compile(r"^(\S+)\s*:(\w+):(\d+):([\d,]*)\s*$")
 
 
 class TbliteCalc(BaseCalc):
+    """ORCA ExtTool backend for tblite."""
+
     @property
     def PROGRAM_NAMES(self) -> list[str]:
         """Program names to search for in PATH"""
@@ -41,7 +43,7 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument("-e", "--exe", dest="prog", help="Path to the tblite executable")
@@ -55,9 +57,9 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -82,7 +84,7 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        tag_file: str | Path
+        tag_file : str | Path
             Tag file written by tblite (via '--grad')
 
         Returns
@@ -111,7 +113,7 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        output_file: str | Path
+        output_file : str | Path
             Output file of the tblite run
 
         Returns
@@ -145,11 +147,11 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
-        tag_file: str | Path
+        tag_file : str | Path
             Tag file written by tblite (only read if a gradient was requested)
-        natoms: int
+        natoms : int
             Number of atoms in the system
 
         Returns
@@ -189,12 +191,17 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        tag_file: str | Path
+        tag_file : str | Path
             File the results are written to by tblite
-        args: list[str]
+        args : list[str]
             Arguments not parsed so far
+
+        Raises
+        ------
+        RuntimeError
+            If the path to the program is not set.
         """
         # tblite is parallelized with OpenMP only and has no command-line option for it.
         env = os.environ.copy()
@@ -224,17 +231,22 @@ class TbliteCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr).
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
         """
         # Get parsed options
         prog = self.process_input_keywords(args_parsed, calc_data)[0]

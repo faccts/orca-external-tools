@@ -24,6 +24,8 @@ from oet.core.misc import (
 
 
 class XtbCalc(BaseCalc):
+    """ORCA ExtTool backend for xtb."""
+
     # For xtb, in addition to the default properties, also Hessians are available.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
 
@@ -38,7 +40,7 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument("-e", "--exe", dest="prog", help="Path to the xtb executable")
@@ -52,9 +54,9 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -73,10 +75,10 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
-        natoms
-            number of atoms in the system
+        natoms : int
+            Number of atoms in the system
 
         Returns
         -------
@@ -84,6 +86,11 @@ class XtbCalc(BaseCalc):
             The computed energy
         list[float]
             The gradient (X,Y,Z) for each atom
+
+        Raises
+        ------
+        ValueError
+            If the energy was not found or the gradient does not match the number of atoms.
         """
         xtbgrad = f"{calc_data.basename}.gradient"
         energy = None
@@ -131,14 +138,20 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
-        natoms
-            number of atoms in the system
+        natoms : int
+            Number of atoms in the system
 
         Returns
         -------
-        list[float]: Flattened, row-major Hessian matrix, of length (3*natoms)**2
+        list[float]
+            Flattened, row-major Hessian matrix, of length (3*natoms)**2
+
+        Raises
+        ------
+        ValueError
+            If the number of Hessian entries does not match the number of atoms.
         """
         xtbhess_path = check_path(f"{calc_data.basename}.hessian")
         with xtbhess_path.open() as f:
@@ -163,10 +176,15 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        args: list[str]
-            Arguments not parsed so far
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
+        args : list[str]
+            Arguments not parsed so far
+
+        Raises
+        ------
+        RuntimeError
+            If the path to the program is not set.
         """
         # Set up a list of command-line arguments for the xtb program.
         # For the xtb package, not all additional command-line arguments (e.g., specifying a solvation model)
@@ -203,17 +221,22 @@ class XtbCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
         """
         # Get parsed options
         prog = self.process_input_keywords(args_parsed, calc_data)[0]

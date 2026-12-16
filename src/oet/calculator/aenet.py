@@ -26,6 +26,8 @@ from oet.core.misc import (
 
 
 class AenetCalc(BaseCalc):
+    """ORCA ExtTool backend for aenet."""
+
     # directory, containing the NN files - can be hard-coded here for convenience
     NNPATH: str | Path | None = None  # Path('/path/to/nns')
     # extension for the NN files (<Symbol>.<NNEXT>)
@@ -38,7 +40,14 @@ class AenetCalc(BaseCalc):
 
     @classmethod
     def extend_parser(cls, parser: ArgumentParser) -> None:
-        """Add aenet parsing options."""
+        """
+        Add aenet parsing options.
+
+        Parameters
+        ----------
+        parser : ArgumentParser
+            Parser that should be extended
+        """
         parser.add_argument("-x", "--exe", dest="prog", help="Path to the aenet executable")
         parser.add_argument(
             "-n",
@@ -74,9 +83,9 @@ class AenetCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -140,7 +149,7 @@ class AenetCalc(BaseCalc):
             Path to the input file
         ncores : int
             Number of cores to use # TODO: currently only implemented in serial
-        prog_out: str
+        prog_out : str
             Output file of program
         """
         run_command(predictexe, prog_out, [inpname])
@@ -148,7 +157,8 @@ class AenetCalc(BaseCalc):
     def read_predict_output(
         self, natoms: int, dograd: bool, prog_out: str
     ) -> tuple[float, list[float]]:
-        """Read the output from predict.x
+        """
+        Read the output from predict.x
 
         Parameters
         ----------
@@ -165,6 +175,11 @@ class AenetCalc(BaseCalc):
             The computed energy
         list[float]
             The gradient (X,Y,Z) for each atom
+
+        Raises
+        ------
+        ValueError
+            If a unit is unknown or the total energy was not found.
         """
         energy = None
         gradient = []
@@ -208,17 +223,24 @@ class AenetCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
+        TypeError
+            If the directory of the neural network files is not given as a string.
         """
         # Get the arguments parsed as defined in extend_parser
         prog, nnpath_name, nnext = self.process_input_keywords(args_parsed, calc_data)

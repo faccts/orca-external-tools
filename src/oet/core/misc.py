@@ -18,18 +18,19 @@ def search_path(file: str | Path) -> Path:
 
     Parameters
     ----------
-    file: str | Path
+    file : str | Path
         Either string to file in PATH
         or Path to file
 
     Returns
     -------
-    Path: Path to file
+    Path
+        Path to file
 
     Raises
     ------
-    FileNotFoundError: File not found
-    TypeError: Wrong input
+    FileNotFoundError
+        File not found
     """
     # Step 1: Check if file exists in current directory
     local_path = Path(file)
@@ -50,18 +51,19 @@ def check_path(file: str | Path) -> Path:
 
     Parameters
     ----------
-    file: str | Path
+    file : str | Path
         Either string to file in PATH
         or Path to file
 
     Returns
     -------
-    Path: Path to file
+    Path
+        Path to file
 
     Raises
     ------
-    FileNotFoundError: File not found
-    TypeError: Wrong input
+    FileNotFoundError
+        File not found
     """
     # Step 1: Check if file exists in current directory
     local_path = Path(file)
@@ -77,17 +79,19 @@ def check_prog(prog: str | Path) -> Path:
 
     Parameters
     ----------
-    prog: str | Path
+    prog : str | Path
         Either string how executable is called in the PATH
         or Path to executable
 
     Returns
     -------
-    Path: Path to program that is executable
+    Path
+        Path to program that is executable
 
     Raises
     ------
-    PermissionError: Program not executable
+    PermissionError
+        Program not executable
     """
     # Sanitize Path
     path_to_prog = search_path(prog).resolve()
@@ -103,12 +107,13 @@ def check_multi_progs(keys: Sequence[str]) -> Path | None:
 
     Parameters
     ----------
-    keys: Sequence[str]
-        strings to be checked
+    keys : Sequence[str]
+        Strings to be checked
 
     Returns
     -------
-    Path | None: Path of executable or none
+    Path | None
+        Path of executable or none
     """
     for key in keys:
         try:
@@ -147,11 +152,11 @@ def resolve_model_file(
         Function that takes a (possibly canonicalised) model name and
         returns a local filesystem path to the file (downloading on
         cache miss). Used for the actual model retrieval.
-    alias_resolver : Callable[[str], str | None] | None
+    alias_resolver : Callable[[str], str | None] | None, default=None
         Optional alias-to-canonical-name map function. Returns the
         canonical name for an alias, or None if `model` is not an alias.
         When None, `model` is passed unchanged to `fetch`.
-    fetch_fallback : Callable[[str, Exception], str | None] | None
+    fetch_fallback : Callable[[str, Exception], str | None] | None, default=None
         Optional retry hook. Called with the original name and the
         exception raised by `fetch`; returns a different name to retry
         with, or None to re-raise the original exception.
@@ -168,6 +173,8 @@ def resolve_model_file(
     FileExistsError
         If `model_dir` exists but is not a directory, or the cached path
         exists but is not a file.
+    Exception
+        Any error raised by `fetch` if there is no other name to retry with.
     """
     # Absolute path: must already exist; return as-is.
     if (model_path := Path(model)).is_absolute():
@@ -256,24 +263,33 @@ def read_input(
 
     Parameters
     ----------
-    inputfile: str | Path
+    inputfile : str | Path
         Input file to read from
 
     Returns
     -------
-    str: structure filename
-    int: total molecular charge
-    int: multiplicity
-    int: number of cores
-    bool: Do gradient? (defaults to False if the line is absent)
-    str: filename of pointcharges; an empty string means no pointcharges were given,
-         i.e. the line is blank, comment-only, or absent entirely
-    bool: Do Hessian? (defaults to False if the line is absent)
+    str
+        Structure filename
+    int
+        Total molecular charge
+    int
+        Multiplicity
+    int
+        Number of cores
+    bool
+        Do gradient? (defaults to False if the line is absent)
+    str
+        Filename of pointcharges; an empty string means no pointcharges were given,
+        i.e. the line is blank, comment-only, or absent entirely
+    bool
+        Do Hessian? (defaults to False if the line is absent)
 
     Raises
     ------
-    FileNotFoundError: Input file not found
-    ValueError: If input contained values in wrong format
+    FileNotFoundError
+        Input file not found
+    ValueError
+        If input contained values in wrong format
     """
 
     def parse_do_flag(lines: list[str], name: str) -> bool:
@@ -281,6 +297,23 @@ def read_input(
         Pop the next positional 'do_X: 0 or 1' flag off the front of lines.
         An exhausted list means the line is absent (backwards compatible:
         treated as False).
+
+        Parameters
+        ----------
+        lines : list[str]
+            Remaining lines of the input file. The first one is removed.
+        name : str
+            Name of the flag, used in error messages.
+
+        Returns
+        -------
+        bool
+            Value of the flag.
+
+        Raises
+        ------
+        ValueError
+            If the flag is not 0 or 1.
         """
         if not lines:
             return False
@@ -342,23 +375,31 @@ def get_ncores_from_input(
 
     Parameters
     ----------
-    inputfile: str | Path
+    inputfile : str | Path
         Input file to read from
 
     Returns
     -------
-    int: number of cores
-
-    Raises
-    ------
-    FileNotFoundError: Input file not found
-    ValueError: If input contained values in wrong format
+    int
+        Number of cores
     """
     return read_input(inputfile=inputfile)[3]
 
 
 def check_file(file_path: Path | str) -> bool:
-    """Check whether file is present or not. Returns boolean."""
+    """
+    Check whether file is present or not. Returns boolean.
+
+    Parameters
+    ----------
+    file_path : Path | str
+        File to check.
+
+    Returns
+    -------
+    bool
+        True if the file is present, False otherwise.
+    """
     return Path(file_path).is_file()
 
 
@@ -370,21 +411,23 @@ def write_output(
 ) -> None:
     """
     Writes an input for ORCA similar to external-tools format.
-    Attributes
+
+    Parameters
     ----------
-    self._inputfile: Path
+    filename : Path
         Path to file to write to.
-    nat: int
-        number of atoms
-    etot: int
-        total energy in Hartree
-    grad: list[float] | None, default: None
-        gradients as plain list in Hartee/Bohr
+    nat : int
+        Number of atoms
+    etot : float
+        Total energy in Hartree
+    grad : list[float] | None, default=None
+        Gradients as plain list in Hartree/Bohr
         if not present or empty, it is not written
 
     Raises
     ------
-    RuntimeError: If writing to file didn't work
+    RuntimeError
+        If writing to file didn't work
     """
     try:
         with open(filename, "w") as f:
@@ -416,18 +459,20 @@ def write_hess_output(
 
     Parameters
     ----------
-    filename: Path
+    filename : Path
         Path to file to write to.
-    nat: int
-        number of atoms
-    hessian: list[float]
+    nat : int
+        Number of atoms
+    hessian : list[float]
         Flattened, row-major Cartesian Hessian in Eh/Bohr^2, of length (3*nat)**2,
         with rows/columns ordered as the gradient (Atom1X, Atom1Y, Atom1Z, Atom2X, ...)
 
     Raises
     ------
-    ValueError: If hessian does not have length (3*nat)**2
-    RuntimeError: If writing to file didn't work
+    ValueError
+        If hessian does not have length (3*nat)**2
+    RuntimeError
+        If writing to file didn't work
     """
     ndim = 3 * nat
     if len(hessian) != ndim * ndim:
@@ -455,12 +500,13 @@ def nat_from_xyzfile(xyz_file: str | Path) -> int:
 
     Parameters
     ----------
-    xyzname: str
+    xyz_file : str | Path
         Name of xyz file
 
     Returns
     -------
-    int: number of atoms
+    int
+        Number of atoms
     """
 
     with open(xyz_file) as f:
@@ -484,10 +530,15 @@ def run_command(
     outname : str | Path
         The output file to be written to (overwritten!)
     args : list[str]
-        arguments to be passed to the command
-    env : Mapping[str, str] | None, default: None
+        Arguments to be passed to the command
+    env : Mapping[str, str] | None, default=None
         Environment for the subprocess. If None, the environment of the calling
         process is inherited.
+
+    Raises
+    ------
+    RuntimeError
+        If the command failed.
     """
     with open(outname, "w") as of:
         try:
@@ -511,8 +562,8 @@ def remove_file(fname: str | Path) -> None:
 
     Parameters
     ----------
-    fname: str
-        filename to be removed
+    fname : str | Path
+        Filename to be removed
     """
     if isinstance(fname, str):
         fname = Path(fname)
@@ -526,9 +577,9 @@ def write_to_file(content: str | float, file: str) -> None:
 
     Parameters
     ----------
-    content: str | int | float
+    content : str | float
         Content to be written to file
-    file: str
+    file : str
         Name of file to be written to
     """
     # first check whether files are present and delete them if so
@@ -545,14 +596,15 @@ def copy_files_to_tmpdir(files_to_copy: list[Path], tmp_dir: Path) -> list[Path]
 
     Parameters
     ----------
-    files_to_copy: list[Path]
+    files_to_copy : list[Path]
         Paths of the files that should be copied
-    tmp_dir: Path
+    tmp_dir : Path
         Path to the tmp directory to be created
 
     Returns
     -------
-    list[Path]: List of the Paths of the copied files
+    list[Path]
+        List of the Paths of the copied files
     """
     tmp_dir.mkdir(parents=True, exist_ok=True)  # FIXME both False?
     final_file_paths = []
@@ -569,12 +621,13 @@ def mult_to_nue(mult: int) -> int:
 
     Parameters
     ----------
-    mult: int
+    mult : int
         Multiplicity
 
     Returns
     -------
-    int: number of unpaired electrons
+    int
+        Number of unpaired electrons
     """
 
     return mult - 1
@@ -592,9 +645,9 @@ def xyzfile_to_at_coord(
 
     Returns
     -------
-    atom_types: list[str]
+    atom_types : list[str]
         A list of element symbols in order.
-    coordinates: list[tuple[float, float, float]]
+    coordinates : list[tuple[float, float, float]]
         A list of (x, y, z) coordinates.
     """
     atom_types = []
@@ -626,11 +679,10 @@ def xyz2xsf(xyzname: str | Path, xsfname: str | Path) -> tuple[int, set[str]]:
 
     Returns
     -------
-    tuple[int, set[str]]
-        natoms: int
-            The number of atoms in the XYZ file
-        atomtypes: set[str]
-            The elements present in the XYZ file
+    natoms : int
+        The number of atoms in the XYZ file
+    atomtypes : set[str]
+        The elements present in the XYZ file
     """
     atomtypes = set()
     xyzname = check_path(xyzname)
@@ -662,7 +714,7 @@ def get_nns(
         The elements needed
     nnpath : str | Path
         Path to the directory containing the neural network potential files
-    nnext : str | None, default = None
+    nnext : str | None, default=None
         The extension for each NN file. If none is given '*' is used as a wildcard.
         However, then there must be a single file that matches, otherwise an exception is raised
 

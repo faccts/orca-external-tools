@@ -86,7 +86,7 @@ def _normalize_suite(suite: str) -> str:
 
     Parameters
     ----------
-    suite: str
+    suite : str
         The suite name to be normalized.
 
     Returns
@@ -110,7 +110,7 @@ def _use_cache_dir(cache_dir: str) -> None:
 
     Parameters
     ----------
-    cache_dir: str
+    cache_dir : str
         Directory to store downloaded model files in
     """
     Path(cache_dir).mkdir(parents=True, exist_ok=True)
@@ -119,6 +119,8 @@ def _use_cache_dir(cache_dir: str) -> None:
 
 
 class MaceCalc(BaseCalc):
+    """ORCA ExtTool backend for MACE."""
+
     # MACE calculator used for computations
     _calc: MACECalculator | None = None
     # For MACE, in addition to the default properties, also Hessians are available.
@@ -134,10 +136,15 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        settings: MaceSettings
+        settings : MaceSettings
             The current calculation settings
-        force: bool, default = False
+        force : bool, default=False
             Force re-initialization of the calculator, even if already initialized.
+
+        Raises
+        ------
+        RuntimeError
+            If the suite is not supported.
         """
         if self._calc and not force:
             return
@@ -175,6 +182,11 @@ class MaceCalc(BaseCalc):
     def get_calculator(self) -> MACECalculator | None:
         """
         Returns the current MACE calculator
+
+        Returns
+        -------
+        MACECalculator | None
+            The current calculator, or None if it is not set up.
         """
         return self._calc
 
@@ -185,7 +197,7 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument(
@@ -299,9 +311,9 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -349,7 +361,7 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        input_args: list[str] | None
+        input_args : list[str] | None, default=None
             The input arguments.
 
         Returns
@@ -398,13 +410,20 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        atoms: Atoms
+        atoms : Atoms
             The ASE Atoms type object for computing the Hessian.
 
         Returns
         -------
         list[float]
             Flattened Hessian vector (Eh/Bohr^2).
+
+        Raises
+        ------
+        RuntimeError
+            If the calculator is not initialized.
+        ValueError
+            If the Hessian has an unexpected shape or non-finite values, or the unit conversion factors are invalid.
         """
 
         # Safety check
@@ -453,7 +472,7 @@ class MaceCalc(BaseCalc):
             List of element symbols (e.g., ["O", "H", "H"])
         coordinates : list[tuple[float, float, float]]
             List of (x, y, z) coordinates
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
 
         Returns
@@ -495,11 +514,11 @@ class MaceCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns

@@ -14,6 +14,7 @@ Usage instructions
 Calculations can be performed with any method or ML model supported by MLatom, which can provide energies (and gradients).
 
 Examples
+--------
 1. Calculations with AIQM2:
 
 ./mlatom4orca.py ethanol_EXT.extinp.tmp AIQM2
@@ -45,6 +46,8 @@ from oet.core.misc import check_path, run_command
 
 
 class MlatomCalc(BaseCalc):
+    """ORCA ExtTool backend for MLatom."""
+
     @property
     def PROGRAM_NAMES(self) -> list[str]:
         """
@@ -83,7 +86,7 @@ class MlatomCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument("-e", "--exe", dest="prog", help="Path to the mlatom executable")
@@ -98,10 +101,15 @@ class MlatomCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
-        args : list[str, ...]
-            additional arguments to pass to MLatom
+        args : list[str]
+            Additional arguments to pass to MLatom
+
+        Raises
+        ------
+        RuntimeError
+            If the path to the program is not set.
         """
         args = list(args)
         cwd = os.getcwd()
@@ -132,15 +140,20 @@ class MlatomCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
 
         Returns
         -------
         float
             The computed energy
-        list[float] | None
+        list[float]
             The gradient (X,Y,Z) for each atom
+
+        Raises
+        ------
+        ValueError
+            If the energy was not found.
         """
         mlatomenergy = f"{calc_data.basename}.energy"
         mlatomgrad = f"{calc_data.basename}.gradient"
@@ -176,17 +189,22 @@ class MlatomCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Calculation data
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
         """
         # Get options that were parsed
         prog = args_parsed.prog

@@ -22,12 +22,10 @@ def send_to_server(
 
     Parameters
     ----------
-    host_port: str
+    host_port : str
         Host:Port of the server
-    inputfile: str
-        Name of the inputfile written by ORCA
-    nthreads : int
-        Number of threads to use for the calculation
+    arguments : list[str]
+        Arguments for the calculation, including the inputfile written by ORCA
     """
 
     host, port = host_port.split(":")

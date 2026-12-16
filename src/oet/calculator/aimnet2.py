@@ -207,7 +207,7 @@ class Aimnet2Settings:
 
 
 class Aimnet2Calc(BaseCalc):
-    """ORCA ExtTool calculator backed by AIMNet2 (aimnet>=0.2,<0.3)."""
+    """ORCA ExtTool backend for AIMNet2 (aimnet>=0.2,<0.3)."""
 
     # Wired into extend_parser's choices=, single source of truth.
     _SUPPORTED_DEVICES: tuple[str, ...] = ("cpu", "cuda", "auto")
@@ -237,8 +237,20 @@ class Aimnet2Calc(BaseCalc):
 
     @staticmethod
     def _aimnet_alias_resolver(name: str) -> str | None:
-        """Look up `name` in aimnet's model registry; return canonical
-        file name if it is an alias, else None."""
+        """
+        Look up `name` in aimnet's model registry; return canonical
+        file name if it is an alias, else None.
+
+        Parameters
+        ----------
+        name : str
+            Model name or alias to look up.
+
+        Returns
+        -------
+        str | None
+            The canonical file name, or None if `name` is not an alias.
+        """
         registry = load_model_registry()
         aliases = registry["aliases"]
         canonical = aliases.get(name) or name
@@ -247,9 +259,23 @@ class Aimnet2Calc(BaseCalc):
 
     @staticmethod
     def _aimnet_subdir_fallback(name: str, exc: Exception) -> str | None:
-        """If aimnet's URL fetch 404s on a flat name, retry once under
+        """
+        If aimnet's URL fetch 404s on a flat name, retry once under
         the registry's `<family>/<name>` subdirectory layout (e.g.
-        `aimnet2_wb97m_1` is actually stored at `aimnet2/aimnet2_wb97m_1`)."""
+        `aimnet2_wb97m_1` is actually stored at `aimnet2/aimnet2_wb97m_1`).
+
+        Parameters
+        ----------
+        name : str
+            Model name for which the download failed.
+        exc : Exception
+            Exception raised by the failed download.
+
+        Returns
+        -------
+        str | None
+            The name to retry with, or None if there is no fallback.
+        """
         if isinstance(exc, HTTPError) and "/" not in name:
             subdir_name = name.split("_")[0] + "/" + name
             print(
@@ -283,14 +309,6 @@ class Aimnet2Calc(BaseCalc):
         -------
         Path
             Full path to the model file.
-
-        Raises
-        ------
-        FileNotFoundError
-            If the model file is given by absolute path and does not exist.
-        FileExistsError
-            If `model_dir` exists but is not a directory, or `cached_path`
-            exists but is not a file.
         """
         return resolve_model_file(
             model,
@@ -314,7 +332,7 @@ class Aimnet2Calc(BaseCalc):
 
         Parameters
         ----------
-        settings: Aimnet2Settings
+        settings : Aimnet2Settings
             The settings for the current AIMNet2 calculator.
 
         Raises
@@ -323,6 +341,10 @@ class Aimnet2Calc(BaseCalc):
             If `device` is "cuda" but no CUDA device is available, or if
             this method has already been called with a different argument
             set on this instance.
+        ValueError
+            If a setting has an unsupported value.
+        Exception
+            Any error that occurred while setting up the model, after releasing it.
         """
         # Validate device availability BEFORE the cache short-circuit so
         # a cached CPU calc does not silently service a --device cuda
@@ -631,7 +653,7 @@ class Aimnet2Calc(BaseCalc):
 
         Parameters
         ----------
-        input_args: list [str]
+        input_args : list[str] | None, default=None
             The input arguments.
 
         Returns
@@ -663,7 +685,26 @@ class Aimnet2Calc(BaseCalc):
     def process_input_keywords(
         cls, args_parsed: Namespace, calc_data: CalculationData
     ) -> Aimnet2Settings:
-        """Validate and normalize initialization settings for reuse and setup."""
+        """
+        Validate and normalize initialization settings for reuse and setup.
+
+        Parameters
+        ----------
+        args_parsed : Namespace
+            Arguments parsed as defined in extend_parser
+        calc_data : CalculationData
+            Object with calculation data for the run
+
+        Returns
+        -------
+        Aimnet2Settings
+            The settings used to initialize the model.
+
+        Raises
+        ------
+        ValueError
+            If the device is not supported or options are combined incorrectly.
+        """
         # If `device` is "auto", it translates to None for upstream.
         device: str | None = str(args_parsed.device)
         if device not in cls._SUPPORTED_DEVICES:
@@ -718,7 +759,8 @@ class Aimnet2Calc(BaseCalc):
         )
 
     def atomic_symbol_to_number(self, symbol: str) -> int:
-        """Convert an element symbol to atomic number.
+        """
+        Convert an element symbol to atomic number.
 
         Per-model element rejection happens upstream in
         AIMNet2Calculator.eval(validate_species=True). For models that
@@ -726,6 +768,21 @@ class Aimnet2Calc(BaseCalc):
         nn.Module .pt files), upstream silently accepts ANY atomic number
         and may produce undefined output for unsupported elements; OET
         relies on the upstream check and does not second-guess.
+
+        Parameters
+        ----------
+        symbol : str
+            Element symbol. Upper and lower case are treated the same.
+
+        Returns
+        -------
+        int
+            The atomic number.
+
+        Raises
+        ------
+        ValueError
+            If the element symbol is unknown.
         """
         try:
             return _SYMBOL_TO_Z[symbol.title()]
@@ -764,7 +821,7 @@ class Aimnet2Calc(BaseCalc):
         Returns
         -------
         dict[str, Any]
-            kwargs ready to splat into ``AIMNet2Calculator.eval(**...)``.
+            Kwargs ready to splat into ``AIMNet2Calculator.eval(**...)``.
             Keys:
 
             - ``data`` : dict with ``coord`` (list of [N, 3] coordinates),
@@ -823,13 +880,18 @@ class Aimnet2Calc(BaseCalc):
             List of element symbols (e.g., ["O", "H", "H"])
         coordinates : list[tuple[float, float, float]]
             List of (x, y, z) coordinates
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
 
         Returns
         -------
         CalculationResult
             The calculation results.
+
+        Raises
+        ------
+        RuntimeError
+            If the calculator is not initialized.
         """
 
         # make ase atoms object for calculation
@@ -872,10 +934,25 @@ class Aimnet2Calc(BaseCalc):
         args_parsed: Namespace,
         args_not_parsed: list[str],
     ) -> CalculationResult:
-        """Routine for calculating energy + optional gradient/Hessian.
+        """
+        Routine for calculating energy + optional gradient/Hessian.
 
         Validates cross-flag constraints, then sets up the calculator and
         runs run_aimnet2.
+
+        Parameters
+        ----------
+        calc_data : CalculationData
+            Object with calculation data for the run
+        args_parsed : Namespace
+            Arguments parsed as defined in extend_parser
+        args_not_parsed : list[str]
+            Arguments not parsed so far
+
+        Returns
+        -------
+        CalculationResult
+            Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
         """
 
         settings = self.process_input_keywords(args_parsed, calc_data)
@@ -898,7 +975,14 @@ class Aimnet2Calc(BaseCalc):
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Main routine for execution."""
+    """
+    Main routine for execution.
+
+    Parameters
+    ----------
+    argv : list[str] | None, default=None
+        Command line arguments. If None, they are taken from sys.argv.
+    """
     calculator = Aimnet2Calc()
     if calculator.handle_special_args(argv):
         return
