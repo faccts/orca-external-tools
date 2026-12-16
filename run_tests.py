@@ -110,7 +110,7 @@ def parse_args() -> argparse.Namespace:
         nargs="+",
         metavar="TARGET",
         choices=TEST_ENVIRONMENTS,
-        help=f"Test suite(s) to run. Options: {", ".join(TEST_ENVIRONMENTS)}",
+        help="Test suite(s) to run. Options: " + ", ".join(TEST_ENVIRONMENTS),
     )
 
     parser.add_argument(
