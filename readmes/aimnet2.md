@@ -79,16 +79,20 @@ or accept slightly looser convergence.
 
 ## GPU server deployment
 
-Each `oet_server aimnet2 -d cuda` worker holds the model resident on GPU
+Select the GPU with `-d cuda` in the `Ext_Params` of `oet_client`. `oet_server` itself
+ignores calculator options, and its `-m` sets the memory per thread, not the model.
+
+Each `oet_server aimnet2` worker holds the model resident on GPU
 until evicted. `torch.cuda.empty_cache()` returns memory to PyTorch's allocator,
 not to the OS — `nvidia-smi` shows steady-state usage equal to the sum of
 resident workers' models. Plan worker count by VRAM/model-size, not per-call
 peak. For multi-worker GPU deployments, set `CUDA_VISIBLE_DEVICES` per worker
-or use `--workers 1`. (Server-side worker-cache eviction with `release()` is
+or use a single worker with `oet_server aimnet2 -n 1`. ORCA must then also request only one core. (Server-side worker-cache eviction with `release()` is
 in a sibling PR.)
 
 > **`aimnet2-rxn` family CAUTION**: the Coulomb cutoff is locked at 4.6 Å
-> in training. Always pass `--coulomb-cutoff 4.6` when using `-m aimnet2-rxn*`.
+> in training. When setting `--coulomb-method` with `-m aimnet2-rxn*`, always pass
+> `--coulomb-cutoff 4.6` as well. The cutoff is rejected without `--coulomb-method`.
 > OET emits a `UserWarning` at setup time if a different value is used; the
 > upstream `UserWarning` from `aimnet` also fires, and your electrostatics
 > are physically suspect outside the trained cutoff.
@@ -113,6 +117,8 @@ in a sibling PR.)
 
 | Flag | Default | Effect |
 |------|---------|--------|
+| `-d, --device {cpu,cuda,auto}` | `cpu` | Compute device. |
+| `-p, --model-path DIR` | `oet/assets/aimnet2` | Directory to store downloaded model files in. |
 | `--download-only` | unset | Only download model files and exit. |
 
 ## Examples
@@ -132,7 +138,7 @@ oet_aimnet2 input.extinp.tmp --coulomb-method dsf --coulomb-cutoff 12.0
 ORCA OptTS with the NSE model on a charged radical (no `--compile`):
 
 ```text
-! OptTS
+! ExtOpt OptTS
 %method
   ProgExt "/path/to/oet_aimnet2"
   Ext_Params "-m aimnet2-nse -d cuda"
@@ -144,7 +150,7 @@ ORCA NEB-CI with the RXN model (neutral H/C/N/O only; no `--compile`,
 `--coulomb-cutoff 4.6`):
 
 ```text
-! NEB-CI
+! ExtOpt NEB-CI
 %neb Product "product.xyz" NImages 8 end
 %method
   ProgExt "/path/to/oet_aimnet2"

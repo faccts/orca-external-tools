@@ -11,16 +11,18 @@ Wrapper around MACE calculators to use ORCA's `otool_external` interface.
 |---|---|---|---|
 | Common | `-s, --suite` | `mp` or `omol` | `omol` |
 | Common | `-m, --model` | Model spec or local path. MP examples: `medium-mpa-0`, `medium`, `small`; OMOL: `extra_large` or local path | — |
-| Common | `--default-dtype` | `float32` (MD speed) or `float64` (optimization accuracy) | — |
-| Common | `--device` | Compute device, e.g. `cpu`, `cuda` | Auto / framework default |
-| Common | `--compile` | Enable torch.compile using MACE's default compilation mode | Off |
+| Common | `--default-dtype` | `float32` (MD speed) or `float64` (optimization accuracy) | `float64` |
+| Common | `-d, --device` | Compute device, `cpu` or `cuda` | `cpu` |
+| Common | `--compile` | Enable torch.compile using MACE's default compilation mode. Ignored for Hessians | Off |
 | Common | `-c, --cachedir` | Directory to store downloaded model files in | `oet/assets/mace` |
 | Common | `--download-only` | Only download the model files for the given suite and model into the cache directory, then exit (no input file needed) | Off |
-| MP only | `--dispersion` | Enable D3 dispersion correction | Off |
+| MP only | `--dispersion` | Enable D3 dispersion correction. Requires the package `torch_dftd`, which is not installed by default | Off |
 | MP only | `--damping` | Advanced dispersion damping controls | — |
 | MP only | `--dispersion-xc` | Exchange-correlation functional for dispersion | — |
 | MP only | `--dispersion-cutoff` | Dispersion cutoff distance | — |
 | MP only | `--head` | MACE head selection for multi-head variants | — |
+
+With `oet_server mace`, pass these arguments to `oet_client`, not to the server.
 
 ## Model files
 
