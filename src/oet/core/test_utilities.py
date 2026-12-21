@@ -39,19 +39,17 @@ def read_result_file(filename: str | Path) -> tuple[int, float, list[float]]:
 
     Parameters
     ----------
-    filename: str
+    filename : str | Path
         Name of the output file
 
     Returns
     -------
-    int: number of atoms
-    float: total energy
-    grad: gradient list
-
-    Raises
-    ------
-    OSError: Failing to open file
-    ValueError: Failed to convert the input to int/float
+    int
+        Number of atoms
+    float
+        Total energy
+    list[float]
+        Gradient list
     """
     with open(filename) as f:
         lines = f.readlines()
@@ -74,17 +72,18 @@ def read_hess_file(filename: str | Path) -> list[float]:
 
     Parameters
     ----------
-    filename: str | Path
+    filename : str | Path
         Name of the .hess file
 
     Returns
     -------
-    list[float]: flattened, row-major Hessian matrix of length ndim**2
+    list[float]
+        Flattened, row-major Hessian matrix of length ndim**2
 
     Raises
     ------
-    OSError: Failing to open file
-    ValueError: Failed to convert the input to int/float, or malformed file
+    ValueError
+        Failed to convert the input to int/float, or malformed file
     """
     with open(filename) as f:
         lines = f.readlines()
@@ -129,22 +128,27 @@ def write_input_file(
 
     Parameters
     ----------
-    filename: str
+    filename : str | Path
         Output file name
-    xyz_filename: str
+    xyz_filename : Path
         Filename of the structure file
-    charge:int
+    charge : int
         Molecular charge
-    multiplicity: int
+    multiplicity : int
         Multiplicity
-    ncores: int
+    ncores : int
         Number of cores to use
-    do_gradient: int
+    do_gradient : int | bool
         Compute gradient (1) or not (0)
-    pointcharges_filename: str | None = None
-        optional filename of the pointcharges
-    do_hessian: int, default: 0
+    pointcharges_filename : str | None, default=None
+        Optional filename of the pointcharges
+    do_hessian : int | bool, default=0
         Compute Hessian (1) or not (0)
+
+    Raises
+    ------
+    ValueError
+        If an argument has an invalid value.
     """
 
     # Validate inputs (basic checks)
@@ -182,10 +186,10 @@ def write_xyz_file(filename: str | Path, atoms: list[tuple[str, float, float, fl
 
     Parameters
     ----------
-    filename: str
+    filename : str | Path
         Output file name
-    atoms: list[tuple[str, float, float, float]]
-        atomic symbols and positions [(symbol, x, y, z), ...]
+    atoms : list[tuple[str, float, float, float]]
+        Atomic symbols and positions [(symbol, x, y, z), ...]
     """
     with open(filename, "w") as f:
         f.write(f"{len(atoms)}\n\n")
@@ -206,15 +210,15 @@ def run_wrapper(
 
     Parameters
     ----------
-    inputfile: str | Path
+    inputfile : str | Path
         Inputfile
-    script_path: str | Path
+    script_path : str | Path
         Path to the oet script
-    outfile: str | Path
+    outfile : str | Path
         File to write the output to
-    args: list[str] | None, default = None
+    args : list[str] | None, default=None
         Additional arguments
-    timeout: float | None, default: 10 s
+    timeout : float | None, default=10.0
         Default timeout time (seconds)
     """
     cmd = [script_path, inputfile]
@@ -231,14 +235,15 @@ def add_arguments(args: str | list[str], additions: list[str]) -> list[str]:
 
     Parameters
     ----------
-    args: str | list[str]
+    args : str | list[str]
         Arguments that should be extended
-    additions: list[str]
+    additions : list[str]
         Arguments to add
 
     Returns
     -------
-    list[str]: extended arguments
+    list[str]
+        Extended arguments
     """
     if isinstance(args, str):
         args = [args]
@@ -249,6 +254,22 @@ def add_arguments(args: str | list[str], additions: list[str]) -> list[str]:
 def get_filenames(basename: str) -> tuple[Path, Path, Path, Path]:
     """
     Set the filenames according to how ORCA would do and cleans any input existing
+
+    Parameters
+    ----------
+    basename : str
+        Basename of the calculation.
+
+    Returns
+    -------
+    Path
+        XYZ file
+    Path
+        Input file
+    Path
+        Engrad file
+    Path
+        Output file
     """
     xyz_file = Path(basename + ".xyz")
     input_file = Path(basename + ".extinp.tmp")
@@ -261,6 +282,11 @@ def get_filenames(basename: str) -> tuple[Path, Path, Path, Path]:
 def clear_files(basename: str) -> None:
     """
     Remove every file starting with basename
+
+    Parameters
+    ----------
+    basename : str
+        Start of the names of the files to remove.
     """
     dir_path = Path.cwd()
     for f in dir_path.glob(basename + "*"):
@@ -276,13 +302,13 @@ def _worker(
 
     Parameters
     ----------
-    fn: Callable[..., T]
+    fn : Callable[..., Any]
         Callable function that is executed.
-    args: tuple[Any]
+    args : tuple[Any, ...]
         Any positional arguments that are given to the function call.
-    kwargs: dict[str, Any]
+    kwargs : dict[str, Any]
         Any keyword arguments that are given to the function call.
-    q: Queue[bool]
+    q : Queue[bool]
         Queue used to put the function call.
     """
     try:
@@ -305,14 +331,21 @@ def wait_for_server(
 
     Parameters
     ----------
-    process: subprocess.Popen[Any]
+    process : subprocess.Popen[Any]
         The subprocess used for starting the server.
-    id_port: str
+    ip_port : str
         The server address.
-    timeout: float, default: 60.0
+    timeout : float, default=60.0
         The allowed time for waiting.
-    poll_interval: float, default: 0.1
+    poll_interval : float, default=0.1
         The interval for pinging the server.
+
+    Raises
+    ------
+    RuntimeError
+        If the server process terminated.
+    TimeoutError
+        If the server did not become ready in time.
     """
 
     # Get the server address
@@ -348,13 +381,18 @@ def find_script(name: str) -> Path:
 
     Parameters
     ----------
-    name: str
+    name : str
         Name of the script like "oet_<calc_name>".
 
     Returns
     -------
     Path
         Path to the script.
+
+    Raises
+    ------
+    RuntimeError
+        If the script was not found in PATH.
     """
     resolved = shutil.which(name)
     if resolved is None:
@@ -376,14 +414,23 @@ def download_models(
 
     Parameters
     ----------
-    script: str | Path
+    script : str | Path
         Standalone oet script supporting --download-only.
-    model_args: list[list[str]]
+    model_args : list[list[str]]
         One list of arguments per model selection.
-    timeout: float
+    timeout : float
         Maximum time (seconds) for each download.
-    skip_on_failure: bool, default: False
+    skip_on_failure : bool, default=False
         Skip the tests if the download fails or times out. Otherwise raise.
+
+    Raises
+    ------
+    unittest.SkipTest
+        If the download failed and `skip_on_failure` is set.
+    TimeoutError
+        If the download timed out.
+    RuntimeError
+        If the download failed.
     """
     print("Checking the model files and downloading them if necessary.")
     for args in model_args:
@@ -412,19 +459,24 @@ def start_server(
 
     Parameters
     ----------
-    calculator: str
+    calculator : str
         Calculator served by the server.
-    ip_port: str
+    ip_port : str
         Address the server binds to.
-    nthreads: int, default: 2
+    nthreads : int, default=2
         Number of server threads.
-    log_file: str | Path, default: "server.out"
+    log_file : str | Path, default="server.out"
         File the server log is appended to.
 
     Returns
     -------
     subprocess.Popen[bytes]
         The server process. Shut it down with `stop_server`.
+
+    Raises
+    ------
+    BaseException
+        Any error that occurred while waiting for the server, after stopping it.
     """
     server_out = Path(log_file).resolve()
     print(f"Starting the server. A detailed server log can be found on file {server_out}")
@@ -449,7 +501,7 @@ def stop_server(server: subprocess.Popen[Any]) -> None:
 
     Parameters
     ----------
-    server: subprocess.Popen[Any]
+    server : subprocess.Popen[Any]
         The server process.
     """
     if server.poll() is None:
@@ -488,7 +540,7 @@ class TimeoutCall:
 
         Parameters
         ----------
-        fn: Callable[..., T]
+        fn : Callable[..., Any]
             Callable function that is executed.
         """
         self.fn = fn
@@ -502,11 +554,11 @@ class TimeoutCall:
 
         Parameters
         ----------
-        args: Any
+        *args : Any
             Any positional arguments that are given to the function call.
-        timeout: float, default: 10 sec.
+        timeout : float, default=10
             Timeout in sec.
-        kwargs: Any
+        **kwargs : Any
             Any keyword arguments that are given to the function call.
 
         Returns

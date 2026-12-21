@@ -22,24 +22,24 @@ def send_to_server(
 
     Parameters
     ----------
-    host_port: str
+    host_port : str
         Host:Port of the server
-    inputfile: str
-        Name of the inputfile written by ORCA
-    nthreads : int
-        Number of threads to use for the calculation
+    arguments : list[str]
+        Arguments for the calculation, including the inputfile written by ORCA
     """
 
     host, port = host_port.split(":")
     url = f"http://{host}:{port}/calculate"
     payload = {"arguments": arguments, "directory": os.getcwd()}
+    data = None
     try:
         response = requests.post(url, json=payload)
         response.raise_for_status()
         data = response.json()
         # Check for correct return type.
         if not isinstance(data, dict):
-            raise TypeError("Invalid server response: expected a JSON object")
+            print(f"Invalid server response: expected a JSON object, received: {data}")
+            sys.exit(1)
         # Print the stdout of the calculation, if any
         print(data.get("stdout", ""), end="")
         # Get status

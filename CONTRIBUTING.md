@@ -87,6 +87,7 @@ This ensures that the outcome of each session is consistent across different env
 
 The following sessions are included in the `oet` defaults:
 - Static Type Checking: mypy
+- Docstrings: pydoclint and numpydoc
 - Linting and formatting: Ruff
 - Spell Checking: Codespell
 
@@ -98,4 +99,9 @@ Ruff is not fully compliant to Black ([https://docs.astral.sh/ruff/formatter/#in
 Further, we follow PEP 8 guidelines for naming variables, functions, and other identifiers to ensure consistency and readability across our codebase.
 Indentation is standardized to 4 spaces per level—tabs must not be used.
 Additionally, we've extended the maximum line length to 100 characters to enhance code clarity and make better use of modern screen widths.
+Docstrings follow the [numpydoc](https://numpydoc.readthedocs.io/en/latest/format.html) style.
+Write parameters as `name : type` and defaults as `name : type, default=value`, with the same types and values as in the signature.
+Start the summary and the descriptions of parameters and return values with a capital letter.
+In the Raises section, list the exceptions that the function raises itself, not those of the functions it calls.
+pydoclint 0.12.0 crashes on tuples with a single element that is not a plain name, e.g. `tuple[str | None]`, so write `tuple[str | None,]` instead.
 Please name files using snake_case, with words separated by underscores (e.g. `this_is_my_file.py`).

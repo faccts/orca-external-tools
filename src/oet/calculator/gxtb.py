@@ -30,6 +30,8 @@ from oet.core.misc import (
 
 
 class GxtbCalc(BaseCalc):
+    """ORCA ExtTool backend for g-xTB."""
+
     @property
     def PROGRAM_NAMES(self) -> list[str]:
         """Program names to search for in PATH"""
@@ -41,7 +43,7 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument("-x", "--exe", dest="prog", help="Path to the gxtb executable")
@@ -73,9 +75,9 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -105,10 +107,10 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        file_path: str | None
+        file_path : str | None
             CLA. None if no CLA was given
-        filename: str
-            filename of the parameterfile to look for
+        filename : str
+            Filename of the parameterfile to look for
 
         Returns
         -------
@@ -156,10 +158,15 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Settings for the calculation
-        args : list[str, ...]
-            additional arguments to pass to gxtb
+        args : list[str]
+            Additional arguments to pass to gxtb
+
+        Raises
+        ------
+        RuntimeError
+            If the path to the program is not set.
         """
 
         # Set number of cores by setting OMP_NUM_THREADS
@@ -191,14 +198,14 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        energy_out: str | Path
-            file with energy
-        grad_out: str | Path
-            file with gradient
-        natoms: int
-            number of atoms in the system
-        dograd: bool
-            whether to read the gradient
+        energy_out : str | Path
+            File with energy
+        grad_out : str | Path
+            File with gradient
+        natoms : int
+            Number of atoms in the system
+        dograd : bool
+            Whether to read the gradient
 
         Returns
         -------
@@ -206,6 +213,11 @@ class GxtbCalc(BaseCalc):
             The computed energy
         list[float]
             The gradient (X,Y,Z) for each atom
+
+        Raises
+        ------
+        ValueError
+            If the energy was not found.
         """
         energy = None
         gradient = []
@@ -264,17 +276,22 @@ class GxtbCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Parameters of the calculation
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parser so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
         """
         # Get the arguments parsed as defined in extend_parser
         prog, gxtb_parameterfile, eeq_parameterfile, basis_parameterfile = (

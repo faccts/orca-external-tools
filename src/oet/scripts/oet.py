@@ -15,10 +15,14 @@ def parse_oet() -> tuple[str, str, list[str]]:
     """
     Function for parsing oet keywords
 
-    Returns:
-    str: Argument for calculator type
-    str: Input file name
-    list[str]: Remaining arguments parsed by the subclasses
+    Returns
+    -------
+    str
+        Argument for calculator type
+    str
+        Input file name
+    list[str]
+        Remaining arguments parsed by the subclasses
     """
     parser = ArgumentParser(
         prog="oet",

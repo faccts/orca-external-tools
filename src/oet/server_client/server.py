@@ -74,7 +74,7 @@ def _pop_one_worker(protected_key: CacheKey | None) -> bool:
 
     Parameters
     ----------
-    protected_key: CacheKey | None
+    protected_key : CacheKey | None
         Protected keys that should not be deleted.
 
     Returns
@@ -100,9 +100,9 @@ def _evict_until_within_limits(mem_limit_mib: int, protected_key: CacheKey | Non
 
     Parameters
     ----------
-    mem_limit_mib: int
+    mem_limit_mib : int
         Maximum memory usable by server in MiB
-    protected_key: CacheKey | None
+    protected_key : CacheKey | None
         The one that should not be deleted from the _WORKER_CALC_CACHE
     """
     # RSS-based eviction (only if we can read RSS and a limit is set)
@@ -137,6 +137,14 @@ class CalculatorRuntimeException(RuntimeError):
     """Custom exception class to pass STDOUT to the client along with any runtime error."""
 
     def __init__(self, stdout: str):
+        """
+        Store the STDOUT of the failed calculation.
+
+        Parameters
+        ----------
+        stdout : str
+            Captured STDOUT of the calculator.
+        """
         self.stdout = stdout
 
 
@@ -153,21 +161,30 @@ def _run_calc_in_process(
 
     Parameters
     ----------
-    calc_module: str
+    calc_module : str
         Module to load for calculator
-    calc_class: str
+    calc_class : str
         Calculator type
-    run_kwargs: dict
+    run_kwargs : dict[str, Any]
         Infos from client about the run
-    max_memory_per_thread: int
+    max_memory_per_thread : int
         Maximum memory in MiB
-    inputfile_path: Path
+    inputfile_path : Path
         The inputfile path.
 
     Returns
     -------
     str
         The STDOUT of the calculator's `run` function
+
+    Raises
+    ------
+    TypeError
+        If the calculator settings have an invalid type or are not hashable.
+    RuntimeError
+        If the calculation ran out of memory.
+    CalculatorRuntimeException
+        If the calculation failed for any other reason.
     """
 
     # Make run_kwargs with only method-specific settings
@@ -239,6 +256,14 @@ class CoreLimiter:
     """
 
     def __init__(self, total_cores: int) -> None:
+        """
+        Initialize the core budget.
+
+        Parameters
+        ----------
+        total_cores : int
+            Number of cores that can be used at the same time.
+        """
         # Total cores of server
         self.total = int(total_cores)
         # Available cores of server
@@ -252,8 +277,13 @@ class CoreLimiter:
 
         Parameters
         ----------
-        n: int
+        n : int
             Number of cores that are requested for the job
+
+        Raises
+        ------
+        ValueError
+            If more cores are requested than the server has.
         """
         n = int(n)
         with self._cv:
@@ -270,7 +300,7 @@ class CoreLimiter:
 
         Parameters
         ----------
-        n: int
+        n : int
             Number of cores to release
         """
         n = int(n)
@@ -291,7 +321,7 @@ class CalculatorClass:
 
         Parameters
         ----------
-        calc_type: str
+        calc_type : str
             Type of calculator
         """
         # Determine module and calculator name to be imported from dict
@@ -309,8 +339,15 @@ class CalculatorClass:
         """
         Extends the given argument parser by calling the class method `extend_parser` of the calculator class
 
-        parser: ArgumentParser
+        Parameters
+        ----------
+        parser : ArgumentParser
             Parser to be extended
+
+        Raises
+        ------
+        RuntimeError
+            If the calculator class is not set.
         """
         if self._cls is None:
             raise RuntimeError("Call set_calculator_type() first.")
@@ -318,6 +355,8 @@ class CalculatorClass:
 
 
 class OtoolServer:
+    """Runs the calculations requested by clients in a pool of worker processes."""
+
     def __init__(
         self,
         calc_class: CalculatorClass,
@@ -325,6 +364,20 @@ class OtoolServer:
         executor: ProcessPoolExecutor,
         max_memory_per_thread: int,
     ):
+        """
+        Initialize the server.
+
+        Parameters
+        ----------
+        calc_class : CalculatorClass
+            Calculator class, used to build the parser.
+        total_cores : int
+            Number of cores that can be used at the same time.
+        executor : ProcessPoolExecutor
+            Executor that runs the calculations.
+        max_memory_per_thread : int
+            Maximum memory in MiB
+        """
         # Calculator class used to build parser
         self.calc_class = calc_class
         # Core limiter to prevent using more cores than the server has
@@ -343,13 +396,18 @@ class OtoolServer:
 
         Parameters
         ----------
-        content: Mapping[str, Any]
+        content : Mapping[str, Any]
             Message received from client
 
         Returns
         -------
         dict[str, Any]
             Message to be sent to client
+
+        Raises
+        ------
+        RuntimeError
+            If a calculator worker terminated unexpectedly, now or in an earlier request.
         """
         # First, check if the executor was broken when handling another request and if so, bail out directly
         with self._executor_lock:
@@ -406,6 +464,7 @@ class OtoolServer:
                     # Since new requests are also likely to get killed, just kill the server completely.
                     # No need to do it asynchronously, so as not to leave and client requests hanging.
                     def _shutdown() -> None:
+                        """Terminate the server after a short delay."""
                         # Short delay to flush responses
                         time.sleep(0.5)
                         os.kill(os.getpid(), signal.SIGTERM)
@@ -432,17 +491,17 @@ class OtoolServer:
 
         Parameters
         ----------
-        arguments: list[str]
+        arguments : Sequence[str]
             Arguments from client
 
         Returns
         -------
         str
-            inputfile name
+            Inputfile name
         Namespace
-            parsed settings
+            Parsed settings
         list[str]
-            not parsed settings
+            Not parsed settings
         """
         # First server-related settings
         parser = ArgumentParser(
@@ -465,15 +524,41 @@ class OtoolServer:
 def create_app(server: OtoolServer) -> Flask:
     """
     Takes the OtoolServer and returns a Flask application
+
+    Parameters
+    ----------
+    server : OtoolServer
+        Server that handles the calculation requests.
+
+    Returns
+    -------
+    Flask
+        The Flask application.
     """
     app = Flask(__name__)
 
     @app.get("/healthz")
     def healthz() -> Response:
+        """
+        Report that the server is running.
+
+        Returns
+        -------
+        Response
+            JSON response with the status of the server.
+        """
         return jsonify({"status": "OK"})
 
     @app.post("/calculate")
     def calculate() -> Response:
+        """
+        Run the calculation described in the request.
+
+        Returns
+        -------
+        Response
+            JSON response with the result or an error message.
+        """
         try:
             data = request.get_json(force=True, silent=False)
             if not isinstance(data, dict):
@@ -532,6 +617,11 @@ def get_available_methods() -> list[str]:
     Attempt to initialize all calculators in `CALCULATOR_CLASSES`
     and return the keys for those that don't throw an error.
     Note that this function takes a few seconds due to heavy imports.
+
+    Returns
+    -------
+    list[str]
+        Names of the available calculators.
     """
     available = []
     # discard stdour and stderr
@@ -557,6 +647,14 @@ class PrintAvailableMethods(Action):
         __: str | Sequence[Any] | None,
         ___: str | None = None,
     ) -> None:
+        """
+        Print all available methods and exit.
+
+        Parameters
+        ----------
+        parser : ArgumentParser
+            Parser used to print the methods and exit.
+        """
         parser.exit(0, "\n".join(get_available_methods()) + "\n")
 
 
@@ -573,9 +671,6 @@ def cleanup_and_exit(
     ----------
     signum : int
         The signal number received by the handler (e.g., ``signal.SIGTERM``).
-    frame : FrameType or None
-        The current stack frame at the moment the signal was received, supplied
-        automatically by the Python signal machinery. Typically unused.
     executor : concurrent.futures.ProcessPoolExecutor
         The process pool executor whose worker processes should be terminated
         cleanly before exiting.

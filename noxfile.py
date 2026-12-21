@@ -1,31 +1,33 @@
 import os
+import re
+from glob import glob
 
-# > External packages
+# External packages
 import nox
 
-# > Ignore certain dirs
+# Ignore certain dirs
 ASSETS_DIR = "src/oet/assets"
 
-# > Making sure Nox session only see their packages and not any globally installed packages.
+# Making sure Nox session only see their packages and not any globally installed packages.
 os.environ.pop("PYTHONPATH", None)
-# > Hiding any virtual environments from outside.
+# Hiding any virtual environments from outside.
 os.environ.pop("VIRTUAL_ENV", None)
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 #                                               GLOBAL NOX OPTIONS
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-# > Stop after first session that fails.
-# > Can be turned off with '--no-stop-on-first-error'
+# Stop after first session that fails.
+# Can be turned off with '--no-stop-on-first-error'
 nox.options.stop_on_first_error = True
-# > NOX can detect if a binary is called from outside the currently running session.
-# > Make sure we use that the binary from the session specific virtual environment.
+# NOX can detect if a binary is called from outside the currently running session.
+# Make sure we use that the binary from the session specific virtual environment.
 nox.options.error_on_external_run = True
-# > Mark sessions as failed if NOX cannot find the desired Python interpreter.
-# > By default, NOX just skips these sessions.
+# Mark sessions as failed if NOX cannot find the desired Python interpreter.
+# By default, NOX just skips these sessions.
 nox.options.error_on_missing_interpreters = True
-# > Always start from a clean environment.
+# Reuse existing environments to save time.
 nox.options.reuse_existing_virtualenvs = True
-# > Using "venv" as default backend
+# Using "venv" as default backend
 nox.options.default_venv_backend = "venv"
 
 
@@ -49,7 +51,7 @@ def type_check(session):
 @nox.session(tags=["style", "fix", "static_check"])
 def remove_unused_imports(session):
     session.install(".[lint]")
-    # > Sorting imports with ruff instead of isort
+    # Remove unused imports with ruff
     session.run("ruff", "check", "--fix", "--select", "F401", "--exclude", ASSETS_DIR)
 
 
@@ -59,7 +61,7 @@ def remove_unused_imports(session):
 @nox.session(tags=["style", "fix", "static_check"])
 def sort_imports(session):
     session.install(".[lint]")
-    # > Sorting imports with ruff instead of isort
+    # Sorting imports with ruff instead of isort
     session.run("ruff", "check", "--fix", "--select", "I", "--exclude", ASSETS_DIR)
 
 
@@ -80,6 +82,24 @@ def format_code(session):
     # Installs the project + the "lint" extra into this nox venv using pip
     session.install(".[lint]")
     session.run("ruff", "format", "--exclude", ASSETS_DIR)
+
+
+# ////////////////////////////////////////////////////
+# ///     DOCSTRINGS: pydoclint and numpydoc       ///
+# ////////////////////////////////////////////////////
+@nox.session(tags=["static_check"])
+def docstrings(session):
+    session.install(".[docstrings]")
+    exclude = rf"{ASSETS_DIR}|_version\.py"
+    # Compare the docstrings with the signatures
+    # Pydoclint prints every checked file by default, so use --quiet to only show violations
+    session.run("pydoclint", "--quiet", "--exclude", exclude, "src/oet")
+    # Check the numpydoc format. Numpydoc only accepts files and has no --exclude option.
+    # The __init__.py files have no docstrings.
+    # Glob returns backslashes on Windows, but the patterns use forward slashes
+    files = [file.replace(os.sep, "/") for file in glob("src/oet/**/*.py", recursive=True)]
+    files = [file for file in files if not re.search(rf"{exclude}|__init__\.py", file)]
+    session.run("numpydoc", "lint", *files)
 
 
 # ////////////////////////////////////////////////////

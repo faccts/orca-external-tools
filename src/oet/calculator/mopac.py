@@ -31,6 +31,8 @@ from oet.core.misc import (
 
 
 class MopacCalc(BaseCalc):
+    """ORCA ExtTool backend for MOPAC."""
+
     # MOPAC supports Hessian calculations in addition to the default properties.
     DEFAULT_PROPERTIES = BaseCalc.DEFAULT_PROPERTIES | {Property.HESSIAN}
 
@@ -45,7 +47,7 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        parser: ArgumentParser
+        parser : ArgumentParser
             Parser that should be extended
         """
         parser.add_argument(
@@ -65,9 +67,9 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        args_parsed: Namespace
+        args_parsed : Namespace
             The parsed namespace.
-        calc_data: CalculationData
+        calc_data : CalculationData
             The calculation data.
 
         Returns
@@ -115,11 +117,11 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        method: str
-            Method to compute with
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        outputfile: str
+        method : str
+            Method to compute with
+        outputfile : str
             File to write the MOPAC input to
         """
 
@@ -175,7 +177,7 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
         natoms : int
             Number of atoms in the system.
@@ -226,11 +228,11 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
         natoms : int
             Number of atoms in the system.
-        filename: str
+        filename : Path
             File to read from.
 
         Returns
@@ -242,8 +244,8 @@ class MopacCalc(BaseCalc):
         """
         energy = None
         gradient: list[float] = []
-        # > Depending on whether a Hessian calculation was done, the output parsing varies.
-        # > Gradient calculations can have multiple "HEAT OF FORMATION" lines.
+        # Depending on whether a Hessian calculation was done, the output parsing varies.
+        # Gradient calculations can have multiple "HEAT OF FORMATION" lines.
         energy_line = "HEAT OF FORMATION" if calc_data.dohess else "FINAL HEAT OF FORMATION"
         with filename.open() as f:
             for line in f:
@@ -321,15 +323,20 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        aux_path: Path
+        aux_path : Path
             The path to the AUX file.
-        names: Sequence[str]
+        names : Sequence[str]
             Names of the arrays to read.
 
         Returns
         -------
         dict[str, list[float]]
             Dictionary mapping array names to their numerical values.
+
+        Raises
+        ------
+        ValueError
+            If an array is missing, incomplete or contains non-numeric values.
         """
 
         # Header format of an AUX array.
@@ -417,15 +424,20 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        aux_path: Path
+        aux_path : Path
             The path to the aux file.
-        natoms: int
+        natoms : int
             The number of atoms of the currently computed molecule.
 
         Returns
         -------
         list[float]
             Flattened Cartesian Hessian of length (3*natoms)**2.
+
+        Raises
+        ------
+        ValueError
+            If the masses or Hessian entries are invalid or do not match the number of atoms.
         """
 
         # Constant for converting the MOPAC Hessian output format to Eh/Bohr**2
@@ -503,12 +515,17 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
         mopac_inp : str
             The generated MOPAC input file.
-        args: list[str]
+        args : list[str]
             Additional arguments not parsed so far
+
+        Raises
+        ------
+        RuntimeError
+            If the path to the program is not set.
         """
         # Add method to the clear args
         args.insert(0, mopac_inp)
@@ -527,17 +544,22 @@ class MopacCalc(BaseCalc):
 
         Parameters
         ----------
-        calc_data: CalculationData
+        calc_data : CalculationData
             Object with calculation data for the run
-        args_parsed: Namespace
+        args_parsed : Namespace
             Arguments parsed as defined in extend_parser
-        args_not_parsed: list[str]
+        args_not_parsed : list[str]
             Arguments not parsed so far
 
         Returns
         -------
         CalculationResult
             Energy (Eh) and, if requested, gradient (Eh/Bohr) and Hessian (Eh/Bohr^2)
+
+        Raises
+        ------
+        FileNotFoundError
+            If no valid executable was found.
         """
         # Get options that were parsed
         prog, method = self.process_input_keywords(args_parsed, calc_data)
